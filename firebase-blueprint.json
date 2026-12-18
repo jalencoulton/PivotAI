@@ -1,0 +1,24 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "User profile with preference and subscription details",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Foreign key pointing to Auth UID" },
+        "email": { "type": "string", "description": "Email address of the user" },
+        "displayName": { "type": "string", "description": "The user's display name" },
+        "photoURL": { "type": "string", "description": "The avatar image URL" },
+        "subscriptionTier": { "type": "string", "enum": ["free", "pro", "coach_plus"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp when user was registered" }
+      },
+      "required": ["uid", "email", "displayName", "subscriptionTier", "createdAt"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "User",
+      "description": "User profiles database mapped by internal user UID"
+    }
+  }
+}

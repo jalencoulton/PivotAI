@@ -1,3 +1,38 @@
+export const INDUSTRIES = [
+  "Technology",
+  "Financial Services",
+  "Healthcare and Life Sciences",
+  "Energy and Utilities",
+  "Manufacturing and Industrial Goods",
+  "Consumer Goods and Retail",
+  "Media, Entertainment and Communications",
+  "Transportation and Logistics",
+  "Real Estate and Construction",
+  "Professional and Business Services",
+  "Government and Public Sector",
+  "Education and Training",
+  "Telecommunications",
+  "Agriculture, Food and Natural Resources",
+  "Travel, Hospitality and Leisure",
+  "Automotive and Mobility",
+  "Aerospace, Aviation and Defense",
+  "Chemicals and Materials",
+  "Mining and Metals",
+  "Environmental and Sustainability Services",
+  "Insurance and Risk Services",
+  "Legal, Compliance and Regulatory Services",
+  "Human Resources and Workforce Services",
+  "Agriculture Technology and Food Innovation",
+  "Personal and Consumer Services",
+  "Sports and Recreation",
+  "Fashion, Luxury and Lifestyle",
+  "Pharmaceuticals, Biotechnology and Research",
+  "Security and Protective Services",
+  "Nonprofit and Social Impact",
+  "Other Specialized Industries"
+] as const;
+
+export type Industry = (typeof INDUSTRIES)[number];
 
 export const TECHNICAL_SKILLS = [
   "Python", "JavaScript", "TypeScript", "React", "Node.js", "SQL", "NoSQL", "Cloud Computing (AWS/Azure/GCP)",
@@ -9,6 +44,7 @@ export const TECHNICAL_SKILLS = [
   "R", "Java", "C++", "C#", "Go", "Rust", "Swift", "Kotlin", "Flutter", "React Native",
   "Natural Language Processing", "Computer Vision", "Deep Learning", "TensorFlow", "PyTorch",
   "Excel (Advanced)", "Financial Modeling", "Risk Management", "Compliance", "Legal Research",
+  "M&A (Mergers & Acquisitions)", "Due Diligence", "Post-Merger Integration", "Corporate Strategy",
   "Copywriting", "Technical Writing", "Graphic Design", "Video Editing", "Motion Graphics",
   "Social Media Management", "Public Relations", "Event Planning", "Sales", "Business Development",
   "Account Management", "Customer Success", "Technical Support", "Network Administration",
@@ -33,6 +69,7 @@ export const COMMON_ROLES = [
   "Marketing Manager", "Sales Representative", "Account Executive", "Customer Success Manager",
   "Financial Analyst", "Accountant", "Business Analyst", "Consultant", "HR Manager",
   "Recruiter", "Operations Manager", "Content Writer", "Graphic Designer", "Social Media Manager",
+  "M&A Integration Manager", "Corporate Strategy Manager", "Investment Banker",
   "Legal Counsel", "Attorney", "Paralegal", "Teacher", "Professor", "Doctor", "Nurse",
   "Pharmacist", "Architect", "Civil Engineer", "Mechanical Engineer", "Electrical Engineer"
 ];
