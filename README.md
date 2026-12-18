@@ -1,20 +1,37 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# PivotAI
 
-# Run and deploy your AI Studio app
+AI-powered career transition platform for navigating AI disruption and finding your next role. React + Vite frontend, Express server (`server.ts`), Claude API for all model calls.
 
-This contains everything you need to run your app locally.
+## Run locally
 
-View your app in AI Studio: https://ai.studio/apps/db20f973-5337-41a4-83cb-db85c220bd14
+**Prerequisites:** Node.js 20+
 
-## Run Locally
+1. Install dependencies: `npm install`
+2. Copy `.env.example` to `.env.local` (or `.env`) and set `ANTHROPIC_API_KEY`.
+3. Start the app: `npm run dev`, then open http://localhost:3000
 
-**Prerequisites:**  Node.js
+## How the AI layer works
 
+- Every model call runs on the server through `claude.ts`. The API key never reaches the browser.
+- Frontend services call `/api/ai/*` routes in `server.ts`.
+- `claude.ts` handles:
+  - **Structured JSON** via Claude structured outputs (`schema` option), so routes get schema-valid JSON.
+  - **Reasoning depth** via adaptive thinking and an `effort` level (`low`, `medium`, `high`).
+  - **Live research** via Claude's server-side web search tool (`webSearch` option) for pivot analysis, new roles, hiring-company verification, and LinkedIn lookups.
+  - **PDF and image resumes** sent natively as document or image blocks.
+  - **Chat history** normalized into alternating user/assistant turns.
+  - **Retries** for rate limits, overload, and network errors (built into the Anthropic SDK).
+- Models are set in `claude.ts` (`MODELS`) and can be overridden with `CLAUDE_MODEL_PRIMARY` and `CLAUDE_MODEL_FAST`.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Voice in the interview coach
+
+Claude has no text-to-speech model. `/api/ai/tts` returns cleaned, speakable text and the browser reads it with the Web Speech API, tuned per interviewer persona. To add premium voices later, plug a TTS provider into that route and return `audioData` (base64 WAV); the frontend already plays it when present.
+
+## Production
+
+```
+npm run build
+npm start
+```
+
+Set `ANTHROPIC_API_KEY` in your host's environment variables. Firebase config lives in `firebase-applet-config.json`.

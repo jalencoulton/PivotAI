@@ -23,32 +23,32 @@ export interface AIConfig {
 export const AI_CONFIG: AIConfig = {
   features: {
     resume_builder: {
-      model: "gemini-4-hydrogen",
+      model: "claude-sonnet-5-5",
       tier_required: "pro",
       usage_cap: null,
     },
     interview_coach: {
-      model: "gemini-4-hydrogen",
+      model: "claude-sonnet-5-5",
       tier_required: "coach_plus",
       usage_cap: 10,
     },
     career_coach_chat: {
-      model: "gemini-3.1-flash-lite",
+      model: "claude-haiku-5-5",
       tier_required: "coach_plus",
       usage_cap: null,
     },
     disruption_analysis: {
-      model: "gemini-4-hydrogen",
+      model: "claude-sonnet-5-5",
       tier_required: "free",
       usage_cap: null,
     },
     skills_gap_analyzer: {
-      model: "gemini-4-hydrogen",
+      model: "claude-sonnet-5-5",
       tier_required: "pro",
       usage_cap: null,
     },
     transition_paths: {
-      model: "gemini-4-hydrogen",
+      model: "claude-sonnet-5-5",
       tier_required: "free",
       usage_cap: null,
     },

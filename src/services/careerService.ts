@@ -443,7 +443,7 @@ export function extractJsonFromText(rawText: string): any {
   }
 }
 
-// System instruction must remain byte-identical across requests to enable Gemini's implicit context caching. Do not interpolate variables into this string.
+// System instruction must remain byte-identical across requests so Claude's prompt cache can reuse it. Do not interpolate variables into this string.
 const PIVOT_SYSTEM_INSTRUCTION = `Analyze the career pivot potential for the following individual in the context of AI disruption. 
 Use Google Search to find current, accurate, real-time 2026 market data for the absolute "best fit" career paths for their specific profile. 
 Research real hiring companies and accurate 2026 compensation ranges for each suggested role, ensuring they are realistic for someone with the specified years of experience in the relevant industry. 
@@ -598,7 +598,7 @@ export function calculateAccurateSalaryAndLevel(
 }
 
 export async function analyzeCareerPivot(assessment: CareerAssessment): Promise<PivotResult> {
-  const res = await fetch("/api/gemini/analyze-pivot", {
+  const res = await fetch("/api/ai/analyze-pivot", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ assessment }),
@@ -661,7 +661,7 @@ export async function generateMorePivotRoles(
   existingTitles: string[] = [],
   count: number = 3
 ): Promise<PivotResult["suggestedRoles"]> {
-  const res = await fetch("/api/gemini/more-roles", {
+  const res = await fetch("/api/ai/more-roles", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ assessment, existingTitles, count })
@@ -900,9 +900,9 @@ export async function extractResumeText(fileOrText: File | string): Promise<stri
       return clientExtracted;
     }
 
-    // Scanned PDF, custom glyph encoding, or iOS/iframe worker fallback -> read natively with Gemini multimodal PDF reader
+    // Scanned PDF, custom glyph encoding, or iOS/iframe worker fallback -> read natively with Claude's PDF and image input
     const base64Data = arrayBufferToBase64(arrayBuffer);
-    const res = await fetch("/api/gemini/extract-document", {
+    const res = await fetch("/api/ai/extract-document", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -924,7 +924,7 @@ export async function extractResumeText(fileOrText: File | string): Promise<stri
   if (isImage) {
     const base64Data = arrayBufferToBase64(arrayBuffer);
     const mimeType = fileType || (fileName.endsWith(".png") ? "image/png" : "image/jpeg");
-    const res = await fetch("/api/gemini/extract-document", {
+    const res = await fetch("/api/ai/extract-document", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1017,7 +1017,7 @@ export function checkFutureDatedExperience(text: string): string | null {
   return null;
 }
 
-// System instruction must remain byte-identical across requests to enable Gemini's implicit context caching. Do not interpolate variables into this string.
+// System instruction must remain byte-identical across requests so Claude's prompt cache can reuse it. Do not interpolate variables into this string.
 const PARSE_RESUME_SYSTEM_INSTRUCTION = `You are an expert talent acquisition director and professional resume parser.
 Extract key professional profile details from the provided resume text with extreme accuracy based ONLY on explicit facts stated in the resume. Reference year is 2026.
 
@@ -1219,7 +1219,7 @@ export async function parseResumeLocally(fileOrText: File | string): Promise<{
     throw new Error("Could not read valid text from that resume. Please upload a clear PDF, DOCX, or TXT file.");
   }
 
-  const res = await fetch("/api/gemini/parse-resume", {
+  const res = await fetch("/api/ai/parse-resume", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
@@ -1227,7 +1227,7 @@ export async function parseResumeLocally(fileOrText: File | string): Promise<{
 
   const result = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(result?.error || `Failed to parse resume with Gemini (HTTP ${res.status})`);
+    throw new Error(result?.error || `Failed to parse resume with the AI model (HTTP ${res.status})`);
   }
 
   if (result && typeof result.currentRole === "string") {
@@ -1710,7 +1710,7 @@ export function extractSkillsFromText(text: string): string[] {
   return combined.slice(0, 15);
 }
 
-// System instruction must remain byte-identical across requests to enable Gemini's implicit context caching. Do not interpolate variables into this string.
+// System instruction must remain byte-identical across requests so Claude's prompt cache can reuse it. Do not interpolate variables into this string.
 const COACH_CHAT_SYSTEM_INSTRUCTION = `You are an expert AI Career Coach. You are helping a professional navigate an AI-driven career pivot.
         
 TERMINOLOGY RULES:
@@ -1725,7 +1725,7 @@ export async function chatWithCoach(
   history: ChatMessage[], 
   context: PivotResult
 ): Promise<string> {
-  const res = await fetch("/api/gemini/coach-chat", {
+  const res = await fetch("/api/ai/coach-chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message, history, context })
@@ -1737,7 +1737,7 @@ export async function chatWithCoach(
   return data.text || "I'm sorry, I couldn't process that. Could you try rephrasing?";
 }
 
-// System instruction must remain byte-identical across requests to enable Gemini's implicit context caching. Do not interpolate variables into this string.
+// System instruction must remain byte-identical across requests so Claude's prompt cache can reuse it. Do not interpolate variables into this string.
 const ATS_OPTIMIZER_SYSTEM_PROMPT = `
 ================================================================
 PIVOTAI — COMPREHENSIVE RESEARCH-BACKED RESUME OPTIMIZER & ATS SUITE (v5)
@@ -1929,7 +1929,7 @@ export async function optimizeResumeForATS(
     throw new Error("Resume text could not be read cleanly. Please re-upload a readable PDF, DOCX, or TXT file before tailoring.");
   }
 
-  const res = await fetch("/api/gemini/optimize-ats", {
+  const res = await fetch("/api/ai/optimize-ats", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -1975,7 +1975,7 @@ export async function generateResumeContent(
   jobDescription?: string,
   resumeText?: string
 ): Promise<ResumeContent> {
-  const res = await fetch("/api/gemini/generate-resume", {
+  const res = await fetch("/api/ai/generate-resume", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ profile, targetRole, jobDescription, resumeText })
@@ -1991,7 +1991,7 @@ export async function analyzeSkillsGap(
   currentSkills: string[],
   targetRole: string
 ): Promise<SkillsGapResult> {
-  const res = await fetch("/api/gemini/skills-gap", {
+  const res = await fetch("/api/ai/skills-gap", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currentSkills, targetRole })
@@ -2005,7 +2005,7 @@ export async function analyzeSkillsGap(
 
 export async function extractJDIntelligence(jobDescription: string): Promise<JDIntelligence> {
   try {
-    const res = await fetch("/api/gemini/jd-intelligence", {
+    const res = await fetch("/api/ai/jd-intelligence", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jobDescription })
@@ -2216,7 +2216,7 @@ Never start your response with "I" as the first word.
 Always wait for the candidate to finish their answer before asking the next question.
 Always use the candidate's first name at least once during the session.
 `;
-// System instruction must remain byte-identical across requests to enable Gemini's implicit context caching. Do not interpolate variables into this string.
+// System instruction must remain byte-identical across requests so Claude's prompt cache can reuse it. Do not interpolate variables into this string.
 const INTERVIEW_FEEDBACK_SYSTEM_INSTRUCTION = `You are an expert interview coach. Your task is to provide expert feedback on an interview answer.
 
 Provide feedback in JSON format. CRITICAL: DO NOT use any dashes (—, –, -) in your text descriptions. Use natural punctuation like commas, periods, or colons instead.
@@ -2234,7 +2234,7 @@ export async function getInterviewFeedback(
   answer: string,
   role: string
 ): Promise<InterviewFeedback> {
-  const res = await fetch("/api/gemini/interview-feedback", {
+  const res = await fetch("/api/ai/interview-feedback", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question, answer, role })
@@ -2258,7 +2258,7 @@ export async function startInterviewChat(
 
   return {
     sendMessage: async ({ message }: { message: string }) => {
-      const res = await fetch("/api/gemini/interview-chat", {
+      const res = await fetch("/api/ai/interview-chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2286,7 +2286,7 @@ export async function startInterviewChat(
 }
 
 export async function getInterviewQuestion(role: string, type: "behavioral" | "technical"): Promise<string> {
-  const res = await fetch("/api/gemini/interview-question", {
+  const res = await fetch("/api/ai/interview-question", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ role, type })
@@ -2305,8 +2305,8 @@ export async function getSpeechFromText(
   text: string, 
   voiceName: string = 'Kore',
   personaStyle: string = 'Professional, measured, articulate interviewer'
-): Promise<string> {
-  const res = await fetch("/api/gemini/tts", {
+): Promise<{ audioData: string | null; speechText: string }> {
+  const res = await fetch("/api/ai/tts", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text, voiceName, personaStyle })
@@ -2315,8 +2315,6 @@ export async function getSpeechFromText(
   if (!res.ok) {
     throw new Error(data?.error || `Failed to generate speech on server (HTTP ${res.status})`);
   }
-  if (!data.audioData) {
-    throw new Error("No audio data returned");
-  }
-  return data.audioData;
+  // Claude has no TTS model, so the server returns cleaned text for the browser's Web Speech API.
+  return { audioData: data.audioData || null, speechText: data.speechText || text };
 }
