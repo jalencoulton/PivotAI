@@ -207,6 +207,7 @@ export function parseModelError(err: any): { status: number; message: string } {
   const status: number | undefined = typeof err?.status === 'number' ? err.status : undefined;
   const apiMessage: string = err?.error?.error?.message || err?.message || 'Unknown Claude API error';
   const raw = String(apiMessage);
+  console.error(`[PivotAI Engine] Claude API error${status ? ` ${status}` : ''}: ${raw.slice(0, 300)}`);
 
   if (/credit balance|billing/i.test(raw)) {
     return { status: 402, message: 'The Anthropic API account is out of credits. Add credits in the Anthropic Console (Plans & Billing).' };
