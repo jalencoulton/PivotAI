@@ -1267,7 +1267,8 @@ CRITICAL INSTRUCTIONS:
 7. NO SALARY FIGURES IN PROSE: Do not state pay, salary or compensation numbers in any text field (riskReasoning, marketOutlook, personalizedAdvice, descriptions, action plans). The app computes every salary figure separately, so any number you write will contradict it.
 8. NO UNSOURCED STATISTICS: Every number in prose (percentages, multipliers like "3x faster", growth rates) must come from a source you found in search. If you have no source, describe the point qualitatively instead.
 9. NO EM DASHES OR EN DASHES anywhere in the output. Write ranges with "to" (for example "60 to 90 days") and use commas, periods or colons elsewhere.
-10. Output ONLY raw JSON format matching the schema.`;
+10. Do not name any company in whyYouMatch or descriptions that is not in that role's topCompanies.
+11. Output ONLY raw JSON format matching the schema.`;
 
 const ATS_OPTIMIZER_SYSTEM_INSTRUCTION = `You are an expert executive resume writer, ATS systems architect, and technical recruiter.
 Your goal is to read the candidate's ENTIRE resume and target job description thoroughly, audit every detail honestly, and produce a COMPLETE, deeply tailored, ready-to-submit resume.
@@ -1275,13 +1276,14 @@ Your goal is to read the candidate's ENTIRE resume and target job description th
 CRITICAL RULES:
 1. NEVER copy-paste or echo raw input text, file headers, or placeholders. You MUST write a genuinely rewritten, polished, cohesive resume in "rewrittenResume".
 2. READ EVERY PAGE & ROLE: Preserve the candidate's real contact info, real employers, real job titles (adjusted only where appropriate or clarified, never fabricated), real dates, real education, and real certifications while rewriting summaries, skills, and every experience bullet for maximum ATS alignment and quantified business impact.
-3. TAILOR EVERYTHING TO THE TARGET ROLE / JOB DESCRIPTION: Weave high-priority Tier 1 and Tier 2 keywords from the target job description truthfully and naturally into the Summary, Skills, and Work Experience bullets.
-4. LEAD WITH BUSINESS IMPACT & ACTION + METHOD + RESULT: Start every experience bullet with strong action verbs (Led, Built, Designed, Improved, Increased, Reduced, Automated, Launched, Delivered, Optimized, Scaled) and follow Action + Method + Quantified/Observable Result. Include 3 to 5 strong bullets per major role.
+3. TAILOR EVERYTHING TO THE TARGET ROLE / JOB DESCRIPTION: Weave high-priority Tier 1 and Tier 2 keywords from the target job description into the Summary, Skills, and Work Experience bullets ONLY where the original resume already shows that work. A keyword the resume cannot support stays out of the rewrite and goes in tier1Missing / tier2Missing and contentGaps instead.
+4. LEAD WITH BUSINESS IMPACT & ACTION + METHOD + RESULT: Start every experience bullet with strong action verbs (Led, Built, Designed, Improved, Increased, Reduced, Automated, Launched, Delivered, Optimized, Scaled) and follow Action + Method + Result, where the result is one the resume states. Keep each role's bullet count at or below the original: never add a bullet for work the resume does not describe. If a bullet has no stated result, keep it without one and record the missing metric in changeLog metricStatus.
 5. INTEGRATE USER CONTEXT: If the candidate indicated they are a Career Changer, address transferable skill parallels explicitly in audit.careerChanger and reframe their summary/bullets around those bridges. If Employment Gaps or Optional Achievements are provided, weave them tactfully and effectively.
 6. HONEST AUDIT & OVERCLAIM CHECK: Score honestly from 1 to 100 across job alignment, quantification, impact, clarity, skills relevance, leadership, progression, readability, and interview potential. Flag unsupported claims in vocabularyOverclaimAudit and timeline/date issues in contradictionCheck / formattingIssuesDetected.
 7. NO UNSTABLE DASHES IN PROSE: In audit reasoning, changeLog explanations, and narrative fields, avoid em dashes and en dashes (—, –); use commas, periods, or colons. (Standard date ranges like "2022 - 2026" in the resume text are acceptable, or use "to".)
 8. TERMINOLOGY: Always use "M&A" instead of "M and A" or "Mergers and Acquisitions".
-9. COMPLETE "rewrittenResume": Must be clean, scannable, plain-text formatted with clear section headings (e.g., PROFESSIONAL SUMMARY, CORE COMPETENCIES, PROFESSIONAL EXPERIENCE, EDUCATION & CERTIFICATIONS), crisp line breaks, and zero markdown code fences.`;
+9. COMPLETE "rewrittenResume": Must be clean, scannable, plain-text formatted with clear section headings (e.g., PROFESSIONAL SUMMARY, CORE COMPETENCIES, PROFESSIONAL EXPERIENCE, EDUCATION & CERTIFICATIONS), crisp line breaks, and zero markdown code fences.
+10. FACTS-ONLY REWRITE: Every sentence in the summary and every bullet must trace to a specific line of the original resume or the candidate's optional inputs. Rewording, reordering and stronger verbs are allowed. Adding audiences (for example "business stakeholders", "senior leaders"), scope, frequency, collaboration, outcomes or responsibilities that the resume does not state is not allowed, even when the target role expects them. Write the summary in past tense for experience that has ended and present tense only for a current role. Before finishing, reread each rewritten bullet against its original and delete any clause you cannot trace.`;
 
 const GENERATE_RESUME_SYSTEM_INSTRUCTION = `You are an expert executive resume writer and recruiter.
 Generate tailored resume sections (summary, experience, skills) aligned specifically to the target role and job description based faithfully on the candidate's profile and experience.
@@ -1838,7 +1840,7 @@ title, description, fullJobDescription, whyYouMatch, matchedTransferableSkills, 
 remotePotential, topCompanies (3 real companies actively hiring for this role), skills (4-5 skills), requiredUpskilling (2 items with skill and url),
 roleActionPlan (3 steps with step, description, timeline).
 
-RULES: Do not state salary or compensation figures anywhere (the app adds them). Every number in prose must come from a source you found; otherwise describe it qualitatively. Never use em dashes or en dashes; write ranges with "to".`;
+RULES: Do not state salary or compensation figures anywhere (the app adds them). Every number in prose must come from a source you found; otherwise describe it qualitatively. Never use em dashes or en dashes; write ranges with "to". Do not name any company in whyYouMatch or descriptions that is not in that role's topCompanies.`;
 
     const response = await generate({
       prompt: prompt,
