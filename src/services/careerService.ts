@@ -597,12 +597,25 @@ export function calculateAccurateSalaryAndLevel(
   };
 }
 
+// The analysis runs live web searches and usually takes 1 to 3 minutes. Give up after
+// 5 so the setup screen shows an error instead of waiting at 99% forever.
+const PIVOT_ANALYSIS_TIMEOUT_MS = 5 * 60 * 1000;
+
 export async function analyzeCareerPivot(assessment: CareerAssessment): Promise<PivotResult> {
-  const res = await fetch("/api/ai/analyze-pivot", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ assessment }),
-  });
+  let res: Response;
+  try {
+    res = await fetch("/api/ai/analyze-pivot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assessment }),
+      signal: AbortSignal.timeout(PIVOT_ANALYSIS_TIMEOUT_MS),
+    });
+  } catch (err: any) {
+    if (err?.name === "TimeoutError" || err?.name === "AbortError") {
+      throw new Error("Your career analysis took longer than 5 minutes and was stopped. Please try again.");
+    }
+    throw new Error("Could not reach the PivotAI server. Check that it is still running and try again.");
+  }
 
   const result = await res.json().catch(() => ({}));
   if (!res.ok) {

@@ -1661,6 +1661,14 @@ interface VerifiedCompaniesResult {
   careerUrls: Record<string, string>;
 }
 
+const VERIFY_COMPANIES_TIMEOUT_MS = 45_000;
+
+function withTimeout<T, F>(promise: Promise<T>, ms: number, fallback: F): Promise<T | F> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<F>((resolve) => { timer = setTimeout(() => resolve(fallback), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 async function verifyActivelyHiringCompanies(
   roleTitle: string,
   location?: string,
@@ -1754,6 +1762,7 @@ Provide a complete JSON object with:
 - actionPlan (5 concrete steps)
 - encouragingMessage`;
 
+    const startedAt = Date.now();
     const response = await generate({
       prompt: userProfileContent,
       system: PIVOT_SYSTEM_INSTRUCTION,
@@ -1766,20 +1775,26 @@ Provide a complete JSON object with:
       return res.status(502).json({ error: 'The AI model returned an incomplete pivot analysis. Please retry.' });
     }
 
-    // Verify actively hiring companies in batches of 2 to avoid burst rate limits
-    for (let i = 0; i < parsed.suggestedRoles.length; i += 2) {
-      const batch = parsed.suggestedRoles.slice(i, i + 2);
-      await Promise.all(
-        batch.map(async (r: any) => {
-          const rawCompanies = Array.isArray(r.topCompanies) ? r.topCompanies : [];
-          const verified = await verifyActivelyHiringCompanies(r.title, assessment.location, rawCompanies);
-          if (verified.companies.length > 0) {
-            r.topCompanies = verified.companies;
-            r.companyCareerUrls = verified.careerUrls;
-          }
-        })
-      );
-    }
+    // Verify hiring companies for all roles at once, each capped in time. These are
+    // extra web-search calls; run in batches of 2 they added minutes after the main
+    // analysis and left the setup screen sitting at 99%. On timeout a role keeps the
+    // companies the main analysis already found (the SDK retries any 429s).
+    await Promise.all(
+      parsed.suggestedRoles.map(async (r: any) => {
+        const rawCompanies = Array.isArray(r.topCompanies) ? r.topCompanies : [];
+        const verified = await withTimeout(
+          verifyActivelyHiringCompanies(r.title, assessment.location, rawCompanies),
+          VERIFY_COMPANIES_TIMEOUT_MS,
+          null
+        );
+        if (verified && verified.companies.length > 0) {
+          r.topCompanies = verified.companies;
+          r.companyCareerUrls = verified.careerUrls;
+        } else if (!verified) {
+          console.warn(`[PivotAI Engine] Company verification timed out for ${r.title}; keeping initial companies.`);
+        }
+      })
+    );
 
     parsed.suggestedRoles = parsed.suggestedRoles.map((r: any) => {
       const query = (r.title || '').trim();
@@ -1806,6 +1821,7 @@ Provide a complete JSON object with:
       };
     });
     parsed.suggestedRoles.sort((a: any, b: any) => (b.skillMatch || 0) - (a.skillMatch || 0));
+    console.log(`[PivotAI Engine] analyze-pivot finished in ${Math.round((Date.now() - startedAt) / 1000)}s`);
     return res.json(stripDashes(parsed));
   } catch (err: any) {
     const { status, message } = parseModelError(err);

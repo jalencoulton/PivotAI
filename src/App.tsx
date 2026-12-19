@@ -5744,7 +5744,7 @@ export default function App() {
       "Verifying actively hiring employers on corporate portals...",
       "Auditing compensation against 2026 U.S. national benchmarks...",
       "Finalizing complete, verified career pivot blueprint..."
-    ], 14000);
+    ], 120000); // live web search makes this a 1 to 3 minute job
     try {
       const analysis = await analyzeCareerPivot(data);
       assessmentProgress.completeProgress();
