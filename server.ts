@@ -1282,7 +1282,13 @@ CRITICAL RULES:
 6. HONEST AUDIT & OVERCLAIM CHECK: Score honestly from 1 to 100 across job alignment, quantification, impact, clarity, skills relevance, leadership, progression, readability, and interview potential. Flag unsupported claims in vocabularyOverclaimAudit and timeline/date issues in contradictionCheck / formattingIssuesDetected.
 7. NO UNSTABLE DASHES IN PROSE: In audit reasoning, changeLog explanations, and narrative fields, avoid em dashes and en dashes (—, –); use commas, periods, or colons. (Standard date ranges like "2022 - 2026" in the resume text are acceptable, or use "to".)
 8. TERMINOLOGY: Always use "M&A" instead of "M and A" or "Mergers and Acquisitions".
-9. COMPLETE "rewrittenResume": Must be clean, scannable, plain-text formatted with clear section headings (e.g., PROFESSIONAL SUMMARY, CORE COMPETENCIES, PROFESSIONAL EXPERIENCE, EDUCATION & CERTIFICATIONS), crisp line breaks, and zero markdown code fences.
+9. COMPLETE "rewrittenResume": Must be clean, scannable, single-column plain text with crisp line breaks and zero markdown code fences, in this layout:
+   - Line 1: full name. Line 2: City, ST | phone | email | LinkedIn, using only the contact details the resume gives.
+   - PROFESSIONAL SUMMARY: 2 to 3 sentences positioning the candidate for the target role.
+   - CORE COMPETENCIES: one line of competencies separated by " | ".
+   - PROFESSIONAL EXPERIENCE: one header line per role, "Company, City, ST | Title | Mon YYYY - Mon YYYY" (use only the location and date detail the resume gives), then its bullets starting with "- ".
+   - EDUCATION: "Degree, School, City, ST | Date", then "Certifications: A | B" on its own line only when certifications exist.
+   - TECHNICAL SKILLS: when the resume lists enough tools to group, one line per category ("Data & Analytics: Excel | SQL"); otherwise a single line. Include a section only when the resume has content for it, and name each heading after what it actually holds: "EDUCATION" when there are no certifications, "EDUCATION & CERTIFICATIONS" only when both exist.
 10. FACTS-ONLY REWRITE: Every sentence in the summary and every bullet must trace to a specific line of the original resume or the candidate's optional inputs. Rewording, reordering and stronger verbs are allowed. Adding audiences (for example "business stakeholders", "senior leaders"), scope, frequency, collaboration, outcomes or responsibilities that the resume does not state is not allowed, even when the target role expects them. Write the summary in past tense for experience that has ended and present tense only for a current role. Before finishing, reread each rewritten bullet against its original and delete any clause you cannot trace.`;
 
 const GENERATE_RESUME_SYSTEM_INSTRUCTION = `You are an expert executive resume writer and recruiter.
@@ -2098,7 +2104,9 @@ PHASES 1 TO 3 ARE DONE. Original ATS score from the Phase 1 audit: ${rewrite.aud
 REWRITTEN RESUME TO CHECK:
 ${rewrite.rewrittenResume}
 
-OUTPUT FOR THIS STEP: Phases 4 to 6 only (formattingQA, optimizationReport, tailoringInstructions), all judged against the rewritten resume above and the original resume. In the skills, summary and vocabulary cross checks, flag every claim in the rewrite that the original resume does not support. Use the Phase 1 score as originalAtsScore.`,
+OUTPUT FOR THIS STEP: Phases 4 to 6 only (formattingQA, optimizationReport, tailoringInstructions), all judged against the rewritten resume above and the original resume. In the skills, summary and vocabulary cross checks, flag every claim in the rewrite that the original resume does not support. Use the Phase 1 score as originalAtsScore.
+
+In tailoringInstructions.toUpdate, coach the candidate on the gaps the honest rewrite could not close. For each important gap between the original resume and the job description, write one concrete prompt for real information the candidate could add if it is true, for example: "If you owned or managed a budget, add its size", "Add a number to the variance reporting bullet, such as hours saved or errors caught", "If you used Tableau or Power BI, list it". Order them by how much they would raise the ATS score, and never present them as text to paste in. On a thin resume (few bullets or no stated results), this list is the most valuable part of the output, so make it specific to this resume and job.`,
       system: ATS_OPTIMIZER_SYSTEM_INSTRUCTION,
       effort: 'medium',
       schema: {
