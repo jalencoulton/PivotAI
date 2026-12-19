@@ -17,14 +17,32 @@ import {
   getDoc, 
   getDocFromServer 
 } from "firebase/firestore";
-import firebaseConfig from "../../firebase-applet-config.json";
+import appletConfig from "../../firebase-applet-config.json";
+
+/**
+ * Firebase web config. Set the VITE_FIREBASE_* variables in .env.local to point
+ * the app at your own Firebase project. Without them, it falls back to
+ * firebase-applet-config.json (the project Google AI Studio created).
+ */
+const env = (import.meta as any).env || {};
+const firebaseConfig = env.VITE_FIREBASE_PROJECT_ID
+  ? {
+      apiKey: env.VITE_FIREBASE_API_KEY,
+      authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || `${env.VITE_FIREBASE_PROJECT_ID}.firebaseapp.com`,
+      projectId: env.VITE_FIREBASE_PROJECT_ID,
+      appId: env.VITE_FIREBASE_APP_ID,
+      messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+      storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
+      firestoreDatabaseId: env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || "(default)",
+    }
+  : appletConfig;
 
 // Initialize Firebase App
 const app = initializeApp(firebaseConfig);
 
 // Initialize Auth & Firestore with database ID
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth();
+export const auth = getAuth(app);
 
 // Google Auth provider
 export const googleProvider = new GoogleAuthProvider();
@@ -143,7 +161,31 @@ export async function signInWithGoogle(): Promise<UserProfile> {
     return await syncUserProfile(result.user);
   } catch (error) {
     console.error("Google Auth Error:", error);
-    throw error;
+    throw new Error(describeAuthError(error));
+  }
+}
+
+/**
+ * Turns Firebase Auth error codes into a message that says what to fix.
+ */
+function describeAuthError(error: unknown): string {
+  const code = (error as { code?: string })?.code || "";
+  const host = typeof window !== "undefined" ? window.location.hostname : "this domain";
+  switch (code) {
+    case "auth/unauthorized-domain":
+      return `Google sign-in is not enabled for ${host}. In the Firebase console for project "${firebaseConfig.projectId}", open Authentication, then Settings, then Authorized domains, and add ${host}.`;
+    case "auth/operation-not-allowed":
+      return `Google sign-in is turned off for Firebase project "${firebaseConfig.projectId}". Enable Google under Authentication, then Sign-in method.`;
+    case "auth/popup-blocked":
+      return "Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.";
+    case "auth/popup-closed-by-user":
+    case "auth/cancelled-popup-request":
+      return "The Google sign-in window was closed before sign-in finished.";
+    case "auth/invalid-api-key":
+    case "auth/api-key-not-valid.-please-pass-a-valid-api-key.":
+      return "The Firebase API key is not valid. Check the VITE_FIREBASE_* values in .env.local.";
+    default:
+      return error instanceof Error ? error.message : "Failed to sign in with Google.";
   }
 }
 
