@@ -54,6 +54,7 @@ import {
   Copy
 } from "lucide-react";
 import { jsPDF } from "jspdf";
+import { ResumePreview, downloadResumePdf } from "./components/ResumeDocument";
 import { toPng } from "html-to-image";
 import { RadarChart } from "./components/RadarChart";
 import { AuthModal } from "./components/AuthModal";
@@ -5020,49 +5021,6 @@ const ResumeBuilder = ({
                     </div>
                   </div>
 
-                  {optimizationResult.audit.vocabularyOverclaimAudit && optimizationResult.audit.vocabularyOverclaimAudit.length > 0 && (
-                    <div>
-                      <h5 className="text-xs font-bold mb-3 dark:text-white flex items-center gap-2">
-                        <AlertTriangle size={14} className="text-red-500" /> Vocabulary Overclaim Audit
-                      </h5>
-                      <div className="space-y-3">
-                        {optimizationResult.audit.vocabularyOverclaimAudit.map((item, i) => (
-                          <div key={i} className="p-3 bg-red-50 dark:bg-red-900/10 rounded-xl border border-red-100 dark:border-red-900/30">
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-xs font-bold text-red-700 dark:text-red-400">{item.term}</span>
-                              <span className={`px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-widest ${
-                                item.verdict === 'JUSTIFIED' ? 'bg-green-100 text-green-700' :
-                                item.verdict === 'OVERCLAIM' ? 'bg-red-100 text-red-700' :
-                                'bg-amber-100 text-amber-700'
-                              }`}>
-                                {item.verdict}
-                              </span>
-                            </div>
-                            <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1"><span className="font-bold uppercase">Found in:</span> {item.foundIn}</p>
-                            <p className="text-[10px] text-gray-600 dark:text-gray-300 mb-2">{item.reason}</p>
-                            <div className="p-2 bg-white dark:bg-gray-800 rounded-lg text-[10px] text-red-600 dark:text-red-400 font-medium">
-                              <span className="font-bold uppercase">Action:</span> {item.recommendedAction}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {optimizationResult.audit.contradictionCheck.length > 0 && (
-                    <div>
-                      <h5 className="text-xs font-bold mb-3 dark:text-white">Contradiction Check</h5>
-                      <ul className="space-y-2">
-                        {optimizationResult.audit.contradictionCheck.map((item, i) => (
-                          <li key={i} className="text-xs text-gray-600 dark:text-gray-400 flex items-start gap-2">
-                            <span className="mt-1.5 w-1 h-1 rounded-full bg-red-400 shrink-0" />
-                            {item}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
                   {optimizationResult.audit.careerChanger && (
                     <div className="p-4 bg-blue-50 dark:bg-blue-900/10 rounded-2xl border border-blue-100 dark:border-blue-900/30">
                       <h5 className="text-xs font-bold mb-3 text-blue-700 dark:text-blue-400">Career Changer Logic Applied</h5>
@@ -5120,6 +5078,9 @@ const ResumeBuilder = ({
                   <h4 className="text-[10px] font-bold uppercase tracking-widest text-gray-400">Phase 2: Bullet-Level Change Log</h4>
                 </div>
                 <div className="space-y-6">
+                  {optimizationResult.changeLog.length === 0 && (
+                    <p className="text-xs text-gray-500 dark:text-gray-400">No bullets needed a substantive change. Your original bullets were kept as written.</p>
+                  )}
                   {optimizationResult.changeLog.map((log, i) => (
                     <div key={i} className="p-4 bg-gray-50 dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700">
                       <p className="text-[10px] font-bold text-gray-400 uppercase mb-2">{log.role}</p>
@@ -5150,10 +5111,6 @@ const ResumeBuilder = ({
                           <p className="text-[8px] font-bold text-gray-400 uppercase">Module</p>
                           <p className="text-[10px] text-gray-600 dark:text-gray-400">{log.moduleApplied}</p>
                         </div>
-                        <div>
-                          <p className="text-[8px] font-bold text-gray-400 uppercase">Vocab Check</p>
-                          <p className="text-[10px] text-blue-600 dark:text-blue-400">{log.vocabularyCheck}</p>
-                        </div>
                       </div>
                     </div>
                   ))}
@@ -5171,7 +5128,10 @@ const ResumeBuilder = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                     <button 
-                      onClick={() => downloadPDF(optimizedResumeRef)}
+                      onClick={() => {
+                        const cleanName = resumeFileName.replace(/\.[^.]+$/, "") || "tailored-resume";
+                        downloadResumePdf(optimizationResult.rewrittenResume, `${cleanName}-tailored.pdf`);
+                      }}
                       disabled={isDownloading}
                       className="min-h-[44px] px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 text-[10px] font-bold uppercase tracking-widest text-gray-600 dark:text-gray-300 hover:text-black dark:hover:text-white flex items-center gap-2"
                     >
@@ -5187,8 +5147,8 @@ const ResumeBuilder = ({
                     </button>
                   </div>
                 </div>
-                <div className="p-5 sm:p-12 bg-white text-black rounded-2xl sm:rounded-[40px] shadow-inner border border-gray-100 font-sans whitespace-pre-wrap break-words overflow-x-hidden text-sm leading-relaxed" ref={optimizedResumeRef}>
-                  {optimizationResult.rewrittenResume}
+                <div className="p-3 sm:p-6 bg-gray-100 dark:bg-gray-800 rounded-2xl sm:rounded-[32px]" ref={optimizedResumeRef}>
+                  <ResumePreview text={optimizationResult.rewrittenResume} />
                 </div>
               </div>
 
@@ -5242,21 +5202,6 @@ const ResumeBuilder = ({
                     </div>
                   </div>
 
-                  {optimizationResult.formattingQA.vocabularyOverclaimFinalCheck && optimizationResult.formattingQA.vocabularyOverclaimFinalCheck.length > 0 && (
-                    <div>
-                      <p className="text-[10px] font-bold text-gray-400 uppercase mb-2">Vocabulary Overclaim Final Check</p>
-                      <div className="flex flex-wrap gap-2">
-                        {optimizationResult.formattingQA.vocabularyOverclaimFinalCheck.map((check, i) => (
-                          <div key={i} className="px-2 py-1 bg-gray-50 dark:bg-gray-800 rounded border border-gray-100 dark:border-gray-700 flex items-center gap-2">
-                            <span className="text-[10px] font-medium dark:text-white">{check.term}</span>
-                            <span className={`text-[8px] font-bold uppercase ${
-                              check.status.includes('CLEARED') ? 'text-green-500' : 'text-amber-500'
-                            }`}>{check.status}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               </div>
 

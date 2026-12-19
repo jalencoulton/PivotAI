@@ -1277,19 +1277,22 @@ CRITICAL RULES:
 1. NEVER copy-paste or echo raw input text, file headers, or placeholders. You MUST write a genuinely rewritten, polished, cohesive resume in "rewrittenResume".
 2. READ EVERY PAGE & ROLE: Preserve the candidate's real contact info, real employers, real job titles (adjusted only where appropriate or clarified, never fabricated), real dates, real education, and real certifications while rewriting summaries, skills, and every experience bullet for maximum ATS alignment and quantified business impact.
 3. TAILOR EVERYTHING TO THE TARGET ROLE / JOB DESCRIPTION: Weave high-priority Tier 1 and Tier 2 keywords from the target job description into the Summary, Skills, and Work Experience bullets ONLY where the original resume already shows that work. A keyword the resume cannot support stays out of the rewrite and goes in tier1Missing / tier2Missing and contentGaps instead.
-4. LEAD WITH BUSINESS IMPACT & ACTION + METHOD + RESULT: Start every experience bullet with strong action verbs (Led, Built, Designed, Improved, Increased, Reduced, Automated, Launched, Delivered, Optimized, Scaled) and follow Action + Method + Result, where the result is one the resume states. Keep each role's bullet count at or below the original: never add a bullet for work the resume does not describe. If a bullet has no stated result, keep it without one and record the missing metric in changeLog metricStatus.
+4. LEAD WITH BUSINESS IMPACT & ACTION + METHOD + RESULT: When rule 10 calls for changing a bullet, start it with a strong action verb (Led, Built, Designed, Improved, Increased, Reduced, Automated, Launched, Delivered, Optimized, Scaled) and follow Action + Method + Result, where the result is one the resume states. Keep each role's bullet count at or below the original: never add a bullet for work the resume does not describe. If a bullet has no stated result, keep it without one and record the missing metric in changeLog metricStatus.
 5. INTEGRATE USER CONTEXT: If the candidate indicated they are a Career Changer, address transferable skill parallels explicitly in audit.careerChanger and reframe their summary/bullets around those bridges. If Employment Gaps or Optional Achievements are provided, weave them tactfully and effectively.
-6. HONEST AUDIT & OVERCLAIM CHECK: Score honestly from 1 to 100 across job alignment, quantification, impact, clarity, skills relevance, leadership, progression, readability, and interview potential. Flag unsupported claims in vocabularyOverclaimAudit and timeline/date issues in contradictionCheck / formattingIssuesDetected.
+6. HONEST AUDIT: Score honestly from 1 to 100 across job alignment, quantification, impact, clarity, skills relevance, leadership, progression, readability, and interview potential. Note timeline or date issues in formattingIssuesDetected.
 7. NO UNSTABLE DASHES IN PROSE: In audit reasoning, changeLog explanations, and narrative fields, avoid em dashes and en dashes (—, –); use commas, periods, or colons. (Standard date ranges like "2022 - 2026" in the resume text are acceptable, or use "to".)
 8. TERMINOLOGY: Always use "M&A" instead of "M and A" or "Mergers and Acquisitions".
-9. COMPLETE "rewrittenResume": Must be clean, scannable, single-column plain text with crisp line breaks and zero markdown code fences, in this layout:
-   - Line 1: full name. Line 2: City, ST | phone | email | LinkedIn, using only the contact details the resume gives.
-   - PROFESSIONAL SUMMARY: 2 to 3 sentences positioning the candidate for the target role.
-   - CORE COMPETENCIES: one line of competencies separated by " | ".
-   - PROFESSIONAL EXPERIENCE: one header line per role, "Company, City, ST | Title | Mon YYYY - Mon YYYY" (use only the location and date detail the resume gives), then its bullets starting with "- ".
-   - EDUCATION: "Degree, School, City, ST | Date", then "Certifications: A | B" on its own line only when certifications exist.
-   - TECHNICAL SKILLS: when the resume lists enough tools to group, one line per category ("Data & Analytics: Excel | SQL"); otherwise a single line. Include a section only when the resume has content for it, and name each heading after what it actually holds: "EDUCATION" when there are no certifications, "EDUCATION & CERTIFICATIONS" only when both exist.
-10. FACTS-ONLY REWRITE: Every sentence in the summary and every bullet must trace to a specific line of the original resume or the candidate's optional inputs. Rewording, reordering and stronger verbs are allowed. Adding audiences (for example "business stakeholders", "senior leaders"), scope, frequency, collaboration, outcomes or responsibilities that the resume does not state is not allowed, even when the target role expects them. Write the summary in past tense for experience that has ended and present tense only for a current role. Before finishing, reread each rewritten bullet against its original and delete any clause you cannot trace.`;
+9. COMPLETE "rewrittenResume": Must be clean, single-column plain text with one item per line, no blank-line padding, and zero markdown (no #, **, or code fences). The app renders it into a fixed page design, so follow this layout exactly, in this order:
+   - Line 1: full name only.
+   - Line 2: City, ST | phone | email | LinkedIn, using only the contact details the resume gives, separated by " | ".
+   - Line 3: the summary as ONE paragraph on ONE line, 3 to 4 sentences, with NO heading above it (do not write "PROFESSIONAL SUMMARY").
+   - Next line: "Core Competencies: A | B | C" on ONE line, 7 to 9 competencies separated by " | ", with NO heading above it.
+   - "PROFESSIONAL EXPERIENCE" heading line, then for each role, most recent first: one header line "Company, City, ST | Title | Mon YYYY - Mon YYYY" (use only the location and date detail the resume gives; for a current role write "Mon YYYY - Present"; the date range is always the last " | " segment), then each bullet on its own line starting with "- ". Do not wrap a bullet across lines.
+   - "EDUCATION" heading line, then "Degree - School, City, ST (honors if given) | Mon YYYY" with the date as the last " | " segment, then "Certifications: A | B" on its own line only when certifications exist.
+   - "TECHNICAL SKILLS" heading line, then one line per category in the form "Category: Tool | Tool | Tool" when the resume lists enough tools to group; otherwise a single "Skills: A | B" line.
+   - Headings are exactly "PROFESSIONAL EXPERIENCE", "EDUCATION" and "TECHNICAL SKILLS" in capitals. Omit a section the resume has no content for. Do not add any other heading.
+10. CHANGE ONLY WHAT EARNS IT: A bullet that is already specific, quantified and relevant to the target role stays exactly as written in rewrittenResume. Do not swap synonyms, reorder clauses or polish wording for its own sake. Change a bullet only when the change does real work: it surfaces a job-description keyword the bullet's own facts support, moves a buried result to the front, replaces a weak or passive opening ("Responsible for", "Helped with", "Worked on"), cuts filler that hides the point, or fixes an error. The changeLog lists ONLY those substantive changes, at most 8, most impactful first. Never log a bullet where only a word or two changed, and return an empty changeLog if no bullet needed a substantive change.
+11. FACTS-ONLY REWRITE: Every sentence in the summary and every bullet must trace to a specific line of the original resume or the candidate's optional inputs. Rewording, reordering and stronger verbs are allowed. Adding audiences (for example "business stakeholders", "senior leaders"), scope, frequency, collaboration, outcomes or responsibilities that the resume does not state is not allowed, even when the target role expects them. Write the summary in past tense for experience that has ended and present tense only for a current role. Before finishing, reread each rewritten bullet against its original and delete any clause you cannot trace.`;
 
 const GENERATE_RESUME_SYSTEM_INSTRUCTION = `You are an expert executive resume writer and recruiter.
 Generate tailored resume sections (summary, experience, skills) aligned specifically to the target role and job description based faithfully on the candidate's profile and experience.
@@ -1306,6 +1309,25 @@ function isRawBinaryOrPdf(text: string): boolean {
   const replacementChars = (trimmed.match(/\uFFFD/g) || []).length;
   if (trimmed.length > 50 && replacementChars / trimmed.length > 0.03) return true;
   return false;
+}
+
+// True when a rewrite changes more than a couple of words. Word-level edit distance
+// counts insertions, deletions and substitutions; a one-word synonym swap scores 1.
+function isSubstantiveBulletChange(original: string, rewritten: string): boolean {
+  const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9%$.+\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const a = words(original);
+  const b = words(rewritten);
+  if (!a.length || !b.length) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  const distance = prev[b.length];
+  return distance >= 4 && distance / Math.max(a.length, b.length) >= 0.15;
 }
 
 // API Endpoints
@@ -1889,7 +1911,7 @@ ${resumeText.substring(0, 45000)}
 
 INSTRUCTIONS:
 1. Read EVERY section and role in the full candidate resume carefully before generating anything.
-2. Perform Phase 1 Audit, Phase 2 Bullet-Level Change Log (4 to 8 meaningful bullet transformations referencing real bullets from the resume), Phase 3 COMPLETE Full Resume Rewrite ("rewrittenResume" containing the entire polished resume ready to submit, preserving real employers, titles, dates, and education while upgrading summary, skills, and every experience bullet), Phase 4 Formatting QA, Phase 5 ATS Optimization Report, and Phase 6 Tailoring Instructions.`;
+2. Perform Phase 1 Audit, Phase 2 Bullet-Level Change Log (only bullets that changed substantively under rule 10, at most 8, quoting the real original bullet; leave strong bullets unchanged and unlogged), Phase 3 COMPLETE Full Resume Rewrite ("rewrittenResume" containing the entire polished resume ready to submit, preserving real employers, titles, dates, and education while upgrading summary, skills, and every experience bullet), Phase 4 Formatting QA, Phase 5 ATS Optimization Report, and Phase 6 Tailoring Instructions.`;
 
     // Two calls instead of one: the full six-phase schema compiled to a grammar too
     // large for structured outputs ("compiled grammar is too large"). Both calls share
@@ -1921,24 +1943,9 @@ OUTPUT FOR THIS STEP: Phases 1 to 3 only (audit, changeLog, rewrittenResume). Ph
                 },
                 required: ['tier1Present', 'tier1Missing', 'tier2Present', 'tier2Missing', 'irrelevant']
               },
-              vocabularyOverclaimAudit: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    term: { type: Type.STRING },
-                    foundIn: { type: Type.STRING },
-                    verdict: { type: Type.STRING },
-                    reason: { type: Type.STRING },
-                    recommendedAction: { type: Type.STRING }
-                  },
-                  required: ['term', 'foundIn', 'verdict', 'reason', 'recommendedAction']
-                }
-              },
-              contradictionCheck: { type: Type.ARRAY, items: { type: Type.STRING } },
               biggestImprovement: { type: Type.STRING }
             },
-            required: ['atsScore', 'situationType', 'formattingIssuesDetected', 'contentGaps', 'keywordAnalysis', 'vocabularyOverclaimAudit', 'contradictionCheck', 'biggestImprovement']
+            required: ['atsScore', 'situationType', 'formattingIssuesDetected', 'contentGaps', 'keywordAnalysis', 'biggestImprovement']
           },
           changeLog: {
             type: Type.ARRAY,
@@ -1951,10 +1958,9 @@ OUTPUT FOR THIS STEP: Phases 1 to 3 only (audit, changeLog, rewrittenResume). Ph
                 why: { type: Type.STRING },
                 keywordWovenIn: { type: Type.STRING },
                 metricStatus: { type: Type.STRING },
-                moduleApplied: { type: Type.STRING },
-                vocabularyCheck: { type: Type.STRING }
+                moduleApplied: { type: Type.STRING }
               },
-              required: ['role', 'original', 'rewritten', 'why', 'keywordWovenIn', 'metricStatus', 'moduleApplied', 'vocabularyCheck']
+              required: ['role', 'original', 'rewritten', 'why', 'keywordWovenIn', 'metricStatus', 'moduleApplied']
             }
           },
           rewrittenResume: { type: Type.STRING }
@@ -1976,6 +1982,11 @@ OUTPUT FOR THIS STEP: Phases 1 to 3 only (audit, changeLog, rewrittenResume). Ph
       });
     }
 
+    // Backstop for rule 10: drop change log entries that only swap a word or two.
+    rewrite.changeLog = (Array.isArray(rewrite.changeLog) ? rewrite.changeLog : []).filter(
+      (entry: any) => isSubstantiveBulletChange(String(entry?.original || ''), String(entry?.rewritten || ''))
+    );
+
     const qaResponse = await generate({
       prompt: `${prompt}
 
@@ -1984,7 +1995,7 @@ PHASES 1 TO 3 ARE DONE. Original ATS score from the Phase 1 audit: ${rewrite.aud
 REWRITTEN RESUME TO CHECK:
 ${rewrite.rewrittenResume}
 
-OUTPUT FOR THIS STEP: Phases 4 to 6 only (formattingQA, optimizationReport, tailoringInstructions), all judged against the rewritten resume above and the original resume. In the skills, summary and vocabulary cross checks, flag every claim in the rewrite that the original resume does not support. Use the Phase 1 score as originalAtsScore.
+OUTPUT FOR THIS STEP: Phases 4 to 6 only (formattingQA, optimizationReport, tailoringInstructions), all judged against the rewritten resume above and the original resume. In the skills and summary cross checks, flag every claim in the rewrite that the original resume does not support. Use the Phase 1 score as originalAtsScore.
 
 In tailoringInstructions.toUpdate, coach the candidate on the gaps the honest rewrite could not close. For each important gap between the original resume and the job description, write one concrete prompt for real information the candidate could add. Every item must start with "If" and name the condition that makes it true, for example: "If you owned or managed a budget, add its size", "If you tracked hours saved or errors caught in variance reporting, add that number", "If you used Tableau or Power BI, list it". Give the 5 to 7 items that would raise the ATS score most, highest first, and never present them as text to paste in. On a thin resume (few bullets or no stated results), this list is the most valuable part of the output, so make it specific to this resume and job.`,
       system: ATS_OPTIMIZER_SYSTEM_INSTRUCTION,
@@ -2021,19 +2032,8 @@ In tailoringInstructions.toUpdate, coach the candidate on the gaps the honest re
                   required: ['claim', 'bullet', 'status']
                 }
               },
-              vocabularyOverclaimFinalCheck: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    term: { type: Type.STRING },
-                    status: { type: Type.STRING }
-                  },
-                  required: ['term', 'status']
-                }
-              }
             },
-            required: ['characterIntegrityCheck', 'consistencyCheck', 'skillsVsBulletsCrossCheck', 'summaryVsBulletsCrossCheck', 'vocabularyOverclaimFinalCheck']
+            required: ['characterIntegrityCheck', 'consistencyCheck', 'skillsVsBulletsCrossCheck', 'summaryVsBulletsCrossCheck']
           },
           optimizationReport: {
             type: Type.OBJECT,
