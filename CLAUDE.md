@@ -72,7 +72,7 @@ Other details:
 | `analyze-pivot` | Main AI-disruption pivot analysis, with 5 roles. |
 | `more-roles` | Additional roles. |
 | `coach-chat` | Career coach chat. |
-| `optimize-ats` | The six-phase resume optimizer (v4). |
+| `optimize-ats` | The six-phase resume optimizer (v4). Runs as two calls (phases 1 to 3, then 4 to 6) because one schema for all six phases is too large for structured outputs. |
 | `generate-resume` | Tailored resume content. |
 | `skills-gap` | Skills gap analysis. |
 | `jd-intelligence` | Job description signals. |

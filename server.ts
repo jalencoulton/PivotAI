@@ -6,7 +6,8 @@ import dotenv from 'dotenv';
 import { generate, buildChatTurns, parseModelError, hasApiKey, isSupportedAttachment, MODELS, Type } from './claude.js';
 import { COMMON_SKILLS, TECHNICAL_SKILLS, SOFT_SKILLS, COMMON_ROLES, INDUSTRIES } from './src/constants.js';
 
-dotenv.config();
+// .env.local (gitignored, per README) wins over .env; dotenv only reads .env by default.
+dotenv.config({ path: ['.env.local', '.env'], quiet: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -39,6 +40,21 @@ function extractJson(rawText: string): any {
       return null;
     }
   }
+}
+
+// CLAUDE.md bans em and en dashes in user-facing output. Web-search routes can't use
+// structured outputs, so prompts alone don't hold; this is the backstop.
+function stripDashes<T>(value: T): T {
+  if (typeof value === 'string') {
+    return value
+      .replace(/(\d)\s*[\u2013\u2014]\s*(\d)/g, '$1 to $2')
+      .replace(/\s*[\u2013\u2014]\s*/g, ', ') as unknown as T;
+  }
+  if (Array.isArray(value)) return value.map(stripDashes) as unknown as T;
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, stripDashes(v)])) as T;
+  }
+  return value;
 }
 
 // -------------------------------------------------------------
@@ -1238,7 +1254,7 @@ RULES FOR FIELD EXTRACTION:
 const PIVOT_SYSTEM_INSTRUCTION = `You are a world-class AI Career Pivot Architect and Executive Labor Economist.
 Analyze the candidate's career pivot potential in the context of 2026 AI disruption.
 CRITICAL INSTRUCTIONS:
-1. USE GOOGLE SEARCH actively to find current, verified 2026 job market data, real hiring companies, and live job openings tailored to the candidate's exact background and target location.
+1. USE WEB SEARCH actively to find current, verified 2026 job market data, real hiring companies, and live job openings tailored to the candidate's exact background and target location.
 2. STRICT REQUIREMENT FOR "topCompanies":
    - For EACH suggested role, you MUST ONLY include companies that are ACTIVELY HIRING for this specific job title in 2026 with live job postings.
    - Use web search to verify real-time open requisitions on job boards (Google Jobs, LinkedIn, Indeed, Greenhouse, Lever, Workday) and corporate career portals for "<Role Title>".
@@ -1248,7 +1264,11 @@ CRITICAL INSTRUCTIONS:
 4. Include "matchedTransferableSkills" (array of 3-5 specific skills from their profile that transfer seamlessly into this role).
 5. Include "googleJobsQuery" (ONLY the exact role title itself, without extra words like city, "jobs", or "2026").
 6. Rank all suggested roles strictly descending by highest skill match percentage (e.g. 94%, 87%, 81%, 76%, 70%).
-7. Output ONLY raw JSON format matching the schema.`;
+7. NO SALARY FIGURES IN PROSE: Do not state pay, salary or compensation numbers in any text field (riskReasoning, marketOutlook, personalizedAdvice, descriptions, action plans). The app computes every salary figure separately, so any number you write will contradict it.
+8. NO UNSOURCED STATISTICS: Every number in prose (percentages, multipliers like "3x faster", growth rates) must come from a source you found in search. If you have no source, describe the point qualitatively instead.
+9. NO EM DASHES OR EN DASHES anywhere in the output. Write ranges with "to" (for example "60 to 90 days") and use commas, periods or colons elsewhere.
+10. Do not name any company in whyYouMatch or descriptions that is not in that role's topCompanies.
+11. Output ONLY raw JSON format matching the schema.`;
 
 const ATS_OPTIMIZER_SYSTEM_INSTRUCTION = `You are an expert executive resume writer, ATS systems architect, and technical recruiter.
 Your goal is to read the candidate's ENTIRE resume and target job description thoroughly, audit every detail honestly, and produce a COMPLETE, deeply tailored, ready-to-submit resume.
@@ -1256,17 +1276,25 @@ Your goal is to read the candidate's ENTIRE resume and target job description th
 CRITICAL RULES:
 1. NEVER copy-paste or echo raw input text, file headers, or placeholders. You MUST write a genuinely rewritten, polished, cohesive resume in "rewrittenResume".
 2. READ EVERY PAGE & ROLE: Preserve the candidate's real contact info, real employers, real job titles (adjusted only where appropriate or clarified, never fabricated), real dates, real education, and real certifications while rewriting summaries, skills, and every experience bullet for maximum ATS alignment and quantified business impact.
-3. TAILOR EVERYTHING TO THE TARGET ROLE / JOB DESCRIPTION: Weave high-priority Tier 1 and Tier 2 keywords from the target job description truthfully and naturally into the Summary, Skills, and Work Experience bullets.
-4. LEAD WITH BUSINESS IMPACT & ACTION + METHOD + RESULT: Start every experience bullet with strong action verbs (Led, Built, Designed, Improved, Increased, Reduced, Automated, Launched, Delivered, Optimized, Scaled) and follow Action + Method + Quantified/Observable Result. Include 3 to 5 strong bullets per major role.
+3. TAILOR EVERYTHING TO THE TARGET ROLE / JOB DESCRIPTION: Weave high-priority Tier 1 and Tier 2 keywords from the target job description into the Summary, Skills, and Work Experience bullets ONLY where the original resume already shows that work. A keyword the resume cannot support stays out of the rewrite and goes in tier1Missing / tier2Missing and contentGaps instead.
+4. LEAD WITH BUSINESS IMPACT & ACTION + METHOD + RESULT: Start every experience bullet with strong action verbs (Led, Built, Designed, Improved, Increased, Reduced, Automated, Launched, Delivered, Optimized, Scaled) and follow Action + Method + Result, where the result is one the resume states. Keep each role's bullet count at or below the original: never add a bullet for work the resume does not describe. If a bullet has no stated result, keep it without one and record the missing metric in changeLog metricStatus.
 5. INTEGRATE USER CONTEXT: If the candidate indicated they are a Career Changer, address transferable skill parallels explicitly in audit.careerChanger and reframe their summary/bullets around those bridges. If Employment Gaps or Optional Achievements are provided, weave them tactfully and effectively.
 6. HONEST AUDIT & OVERCLAIM CHECK: Score honestly from 1 to 100 across job alignment, quantification, impact, clarity, skills relevance, leadership, progression, readability, and interview potential. Flag unsupported claims in vocabularyOverclaimAudit and timeline/date issues in contradictionCheck / formattingIssuesDetected.
 7. NO UNSTABLE DASHES IN PROSE: In audit reasoning, changeLog explanations, and narrative fields, avoid em dashes and en dashes (—, –); use commas, periods, or colons. (Standard date ranges like "2022 - 2026" in the resume text are acceptable, or use "to".)
 8. TERMINOLOGY: Always use "M&A" instead of "M and A" or "Mergers and Acquisitions".
-9. COMPLETE "rewrittenResume": Must be clean, scannable, plain-text formatted with clear section headings (e.g., PROFESSIONAL SUMMARY, CORE COMPETENCIES, PROFESSIONAL EXPERIENCE, EDUCATION & CERTIFICATIONS), crisp line breaks, and zero markdown code fences.`;
+9. COMPLETE "rewrittenResume": Must be clean, scannable, single-column plain text with crisp line breaks and zero markdown code fences, in this layout:
+   - Line 1: full name. Line 2: City, ST | phone | email | LinkedIn, using only the contact details the resume gives.
+   - PROFESSIONAL SUMMARY: 2 to 3 sentences positioning the candidate for the target role.
+   - CORE COMPETENCIES: one line of competencies separated by " | ".
+   - PROFESSIONAL EXPERIENCE: one header line per role, "Company, City, ST | Title | Mon YYYY - Mon YYYY" (use only the location and date detail the resume gives), then its bullets starting with "- ".
+   - EDUCATION: "Degree, School, City, ST | Date", then "Certifications: A | B" on its own line only when certifications exist.
+   - TECHNICAL SKILLS: when the resume lists enough tools to group, one line per category ("Data & Analytics: Excel | SQL"); otherwise a single line. Include a section only when the resume has content for it, and name each heading after what it actually holds: "EDUCATION" when there are no certifications, "EDUCATION & CERTIFICATIONS" only when both exist.
+10. FACTS-ONLY REWRITE: Every sentence in the summary and every bullet must trace to a specific line of the original resume or the candidate's optional inputs. Rewording, reordering and stronger verbs are allowed. Adding audiences (for example "business stakeholders", "senior leaders"), scope, frequency, collaboration, outcomes or responsibilities that the resume does not state is not allowed, even when the target role expects them. Write the summary in past tense for experience that has ended and present tense only for a current role. Before finishing, reread each rewritten bullet against its original and delete any clause you cannot trace.`;
 
 const GENERATE_RESUME_SYSTEM_INSTRUCTION = `You are an expert executive resume writer and recruiter.
 Generate tailored resume sections (summary, experience, skills) aligned specifically to the target role and job description based faithfully on the candidate's profile and experience.
-Use Action + Method + Result bullets starting with strong action verbs, 3 to 5 bullets per role, realistic extrapolation without inventing fake employers or degrees, and natural punctuation without em dashes or en dashes.`;
+Use Action + Method + Result bullets starting with strong action verbs and natural punctuation without em dashes or en dashes.
+FACTS ONLY: Every bullet must be a rewrite of something the candidate's resume or profile actually states. Do not add bullets, duties, tools, skills, metrics, employers, titles, dates or degrees that the input does not contain, even if they are typical for the role. If a role has only 2 real bullets, return 2 bullets. Skills may only list skills shown in the input. Where a metric would help but is missing, keep the bullet without one rather than inventing it.`;
 
 function isRawBinaryOrPdf(text: string): boolean {
   if (!text || typeof text !== 'string') return false;
@@ -1391,14 +1419,14 @@ app.post('/api/ai/extract-document', async (req: Request, res: Response) => {
     }
   }
 
-  if (!hasApiKey()) {
-    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
-  }
-
   if (!isSupportedAttachment(normalizedMime)) {
     return res.status(415).json({
       error: 'Unsupported file type. Please upload a PDF, PNG, JPEG, GIF, or WEBP file, or paste your resume text.'
     });
+  }
+
+  if (!hasApiKey()) {
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   try {
@@ -1713,7 +1741,7 @@ app.post('/api/ai/analyze-pivot', async (req: Request, res: Response) => {
 - Status: ${assessment.isLaidOff ? 'Recently Laid Off' : 'Currently Employed'}
 
 INSTRUCTIONS:
-Take the time to thoroughly evaluate this candidate's full background and transferable skills, then use web search to find current 2026 market demand, verified companies actively hiring for each role, and realistic compensation.
+Take the time to thoroughly evaluate this candidate's full background and transferable skills, then use web search to find current 2026 market demand, and verified companies actively hiring for each role. Do not include salary figures; the app adds them.
 Provide a complete JSON object with:
 - riskLevel ("Low" | "Moderate" | "High")
 - riskReasoning
@@ -1778,7 +1806,7 @@ Provide a complete JSON object with:
       };
     });
     parsed.suggestedRoles.sort((a: any, b: any) => (b.skillMatch || 0) - (a.skillMatch || 0));
-    return res.json(parsed);
+    return res.json(stripDashes(parsed));
   } catch (err: any) {
     const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
@@ -1805,7 +1833,7 @@ app.post('/api/ai/more-roles', async (req: Request, res: Response) => {
 - Location: ${assessment.location || 'Flexible'}
 
 CRITICAL REQUIREMENT:
-1. Use web search to find real 2026 job openings, verified hiring employers, and current compensation for candidates with this background.
+1. Use web search to find real 2026 job openings, and verified hiring employers for candidates with this background.
 2. Generate exactly ${count} NEW, high-growth 2026 pivot roles tailored specifically to this candidate.
 3. DO NOT repeat any of these existing titles: ${existingTitles.join(', ')}.
 4. For EACH role, provide an explicit "whyYouMatch" explanation (2-3 sentences) detailing why the candidate's specific background and skills make them an ideal fit.
@@ -1816,7 +1844,9 @@ CRITICAL REQUIREMENT:
 Output JSON format with array of objects in property "newRoles", each having:
 title, description, fullJobDescription, whyYouMatch, matchedTransferableSkills, googleJobsQuery, industryCategory, skillMatch (integer 60-95),
 remotePotential, topCompanies (3 real companies actively hiring for this role), skills (4-5 skills), requiredUpskilling (2 items with skill and url),
-roleActionPlan (3 steps with step, description, timeline).`;
+roleActionPlan (3 steps with step, description, timeline).
+
+RULES: Do not state salary or compensation figures anywhere (the app adds them). Every number in prose must come from a source you found; otherwise describe it qualitatively. Never use em dashes or en dashes; write ranges with "to". Do not name any company in whyYouMatch or descriptions that is not in that role's topCompanies.`;
 
     const response = await generate({
       prompt: prompt,
@@ -1873,7 +1903,7 @@ roleActionPlan (3 steps with step, description, timeline).`;
       );
     }
 
-    return res.json({ newRoles: filtered });
+    return res.json({ newRoles: stripDashes(filtered) });
   } catch (err: any) {
     const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
@@ -1929,7 +1959,7 @@ Candidate Pivot Context:
       }
     }
   } else {
-    lastCoachError = 'ANTHROPIC_API_KEY is not configured on the server.';
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   return res.status(502).json({
@@ -1981,8 +2011,13 @@ INSTRUCTIONS:
 1. Read EVERY section and role in the full candidate resume carefully before generating anything.
 2. Perform Phase 1 Audit, Phase 2 Bullet-Level Change Log (4 to 8 meaningful bullet transformations referencing real bullets from the resume), Phase 3 COMPLETE Full Resume Rewrite ("rewrittenResume" containing the entire polished resume ready to submit, preserving real employers, titles, dates, and education while upgrading summary, skills, and every experience bullet), Phase 4 Formatting QA, Phase 5 ATS Optimization Report, and Phase 6 Tailoring Instructions.`;
 
-    const response = await generate({
-      prompt: prompt,
+    // Two calls instead of one: the full six-phase schema compiled to a grammar too
+    // large for structured outputs ("compiled grammar is too large"). Both calls share
+    // the cached system prompt. Phases 1 to 3 rewrite; phases 4 to 6 QA that rewrite.
+    const rewriteResponse = await generate({
+      prompt: `${prompt}
+
+OUTPUT FOR THIS STEP: Phases 1 to 3 only (audit, changeLog, rewrittenResume). Phases 4 to 6 run in a separate step against your rewrite.`,
       system: ATS_OPTIMIZER_SYSTEM_INSTRUCTION,
       effort: 'high',
       schema: {
@@ -2042,7 +2077,41 @@ INSTRUCTIONS:
               required: ['role', 'original', 'rewritten', 'why', 'keywordWovenIn', 'metricStatus', 'moduleApplied', 'vocabularyCheck']
             }
           },
-          rewrittenResume: { type: Type.STRING },
+          rewrittenResume: { type: Type.STRING }
+        },
+        required: ['audit', 'changeLog', 'rewrittenResume']
+      }
+    });
+
+    const rewrite = extractJson(rewriteResponse.text || '{}');
+    if (
+      !rewrite ||
+      !rewrite.audit ||
+      typeof rewrite.rewrittenResume !== 'string' ||
+      rewrite.rewrittenResume.trim().length < 100 ||
+      isRawBinaryOrPdf(rewrite.rewrittenResume)
+    ) {
+      return res.status(502).json({
+        error: 'Resume optimization returned an incomplete rewrite. Please verify your inputs and retry.'
+      });
+    }
+
+    const qaResponse = await generate({
+      prompt: `${prompt}
+
+PHASES 1 TO 3 ARE DONE. Original ATS score from the Phase 1 audit: ${rewrite.audit.atsScore}.
+
+REWRITTEN RESUME TO CHECK:
+${rewrite.rewrittenResume}
+
+OUTPUT FOR THIS STEP: Phases 4 to 6 only (formattingQA, optimizationReport, tailoringInstructions), all judged against the rewritten resume above and the original resume. In the skills, summary and vocabulary cross checks, flag every claim in the rewrite that the original resume does not support. Use the Phase 1 score as originalAtsScore.
+
+In tailoringInstructions.toUpdate, coach the candidate on the gaps the honest rewrite could not close. For each important gap between the original resume and the job description, write one concrete prompt for real information the candidate could add. Every item must start with "If" and name the condition that makes it true, for example: "If you owned or managed a budget, add its size", "If you tracked hours saved or errors caught in variance reporting, add that number", "If you used Tableau or Power BI, list it". Give the 5 to 7 items that would raise the ATS score most, highest first, and never present them as text to paste in. On a thin resume (few bullets or no stated results), this list is the most valuable part of the output, so make it specific to this resume and job.`,
+      system: ATS_OPTIMIZER_SYSTEM_INSTRUCTION,
+      effort: 'medium',
+      schema: {
+        type: Type.OBJECT,
+        properties: {
           formattingQA: {
             type: Type.OBJECT,
             properties: {
@@ -2128,24 +2197,18 @@ INSTRUCTIONS:
             required: ['toUpdate', 'notToChange', 'timeEstimate']
           }
         },
-        required: ['audit', 'changeLog', 'rewrittenResume', 'formattingQA', 'optimizationReport', 'tailoringInstructions']
+        required: ['formattingQA', 'optimizationReport', 'tailoringInstructions']
       }
     });
 
-    const parsed = extractJson(response.text || '{}');
-    if (
-      !parsed ||
-      !parsed.audit ||
-      typeof parsed.rewrittenResume !== 'string' ||
-      parsed.rewrittenResume.trim().length < 100 ||
-      isRawBinaryOrPdf(parsed.rewrittenResume)
-    ) {
+    const qa = extractJson(qaResponse.text || '{}');
+    if (!qa || !qa.formattingQA || !qa.optimizationReport || !qa.tailoringInstructions) {
       return res.status(502).json({
-        error: 'Resume optimization returned an incomplete rewrite. Please verify your inputs and retry.'
+        error: 'Resume optimization returned an incomplete quality check. Please retry.'
       });
     }
 
-    return res.json(parsed);
+    return res.json({ ...rewrite, ...qa });
   } catch (err: any) {
     const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
@@ -2317,6 +2380,9 @@ app.post('/api/ai/jd-intelligence', async (req: Request, res: Response) => {
 
 app.post('/api/ai/interview-question', async (req: Request, res: Response) => {
   const { role, type } = req.body;
+  if (!role || typeof role !== 'string' || !role.trim()) {
+    return res.status(400).json({ error: 'Target role is required' });
+  }
   if (!hasApiKey()) {
     return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
@@ -2346,7 +2412,7 @@ app.post('/api/ai/interview-feedback', async (req: Request, res: Response) => {
   try {
     const response = await generate({
       prompt: `Evaluate this interview answer for a ${role || 'target'} role.\nQuestion: ${question || 'Interview prompt'}\nCandidate Answer: ${answer}`,
-      system: 'You are an expert interview coach. Output JSON matching the feedback schema. Avoid em dashes and en dashes.',
+      system: 'You are an expert interview coach. Output JSON matching the feedback schema. Avoid em dashes and en dashes. In suggestedAnswer, use only facts, numbers and events the candidate actually stated. Where a stronger answer needs a detail the candidate did not give (a metric, a dollar amount, an outcome), write a bracketed placeholder such as [your result here] instead of inventing one.',
       effort: 'medium',
       schema: {
         type: Type.OBJECT,
@@ -2418,8 +2484,9 @@ app.post('/api/ai/tts', async (req: Request, res: Response) => {
     .replace(/[*_#`~]/g, '')
     .replace(/\[.*?\]/g, '')
     .trim();
+  const spoken = stripDashes(speechText);
 
-  return res.json({ audioData: null, fallback: true, speechText: speechText || String(text) });
+  return res.json({ audioData: null, fallback: true, speechText: spoken || stripDashes(String(text)) });
 });
 
 async function startServer() {

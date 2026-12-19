@@ -5491,7 +5491,7 @@ const ResumeBuilder = ({
                 </div>
                 <div className="space-y-6">
                   <div>
-                    <h5 className="text-xs font-bold mb-3 dark:text-white">The 3 things to update for every new application</h5>
+                    <h5 className="text-xs font-bold mb-3 dark:text-white">What to add or update before you apply</h5>
                     <ul className="space-y-2">
                       {optimizationResult.tailoringInstructions.toUpdate.map((inst, i) => (
                         <li key={i} className="text-xs text-gray-600 dark:text-gray-400 flex items-start gap-2">
