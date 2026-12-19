@@ -309,14 +309,6 @@ export interface ATSOptimizationResult {
       tier2Missing: string[];
       irrelevant: string[];
     };
-    vocabularyOverclaimAudit: {
-      term: string;
-      foundIn: string;
-      verdict: "JUSTIFIED" | "OVERCLAIM" | "BORDERLINE";
-      reason: string;
-      recommendedAction: string;
-    }[];
-    contradictionCheck: string[];
     careerChanger?: {
       transferableSkillMap: { criterion: string; parallel: string }[];
       risks: string[];
@@ -340,7 +332,6 @@ export interface ATSOptimizationResult {
     keywordWovenIn: string;
     metricStatus: string;
     moduleApplied: string;
-    vocabularyCheck: string;
   }[];
   rewrittenResume: string;
   formattingQA: {
@@ -348,7 +339,6 @@ export interface ATSOptimizationResult {
     consistencyCheck: string[];
     skillsVsBulletsCrossCheck: { skill: string; bullet: string; status: string }[];
     summaryVsBulletsCrossCheck: { claim: string; bullet: string; status: string }[];
-    vocabularyOverclaimFinalCheck: { term: string; status: string }[];
     gapEntryCheck?: string;
   };
   optimizationReport: {
