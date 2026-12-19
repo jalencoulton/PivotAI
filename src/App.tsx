@@ -63,10 +63,6 @@ import { DEMO_PERSONAS, DemoPersona } from "./data/demoPersonas";
 import { ProductTour } from "./components/ProductTour";
 import { UserProfile, signOutUser, onAuthStatusChanged, validateFirestoreConnection } from "./services/firebase";
 import { 
-  scrapeLinkedInProfile, 
-  LinkedInScrapingProgress, 
-  LinkedInProfileData,
-  isValidLinkedInUrl,
   parseLinkedInRawText
 } from "./services/linkedinService";
 import { 
@@ -987,12 +983,8 @@ const AssessmentForm = ({
 
   // LinkedIn Integration States
   const [activeTab, setActiveTab] = useState<"resume" | "linkedin">("resume");
-  const [linkedinUrl, setLinkedinUrl] = useState("");
   const [linkedinRawText, setLinkedinRawText] = useState("");
-  const [linkedinMethod, setLinkedinMethod] = useState<"url" | "paste">("url");
-  const [isScrapingLinkedin, setIsScrapingLinkedin] = useState(false);
   const [isParsingRawText, setIsParsingRawText] = useState(false);
-  const [scrapingProgress, setScrapingProgress] = useState<LinkedInScrapingProgress[]>([]);
   const [scrapingError, setScrapingError] = useState<string | null>(null);
   const [resumeUploadError, setResumeUploadError] = useState<string | null>(null);
 
@@ -1020,44 +1012,6 @@ const AssessmentForm = ({
       setInterestSuggestions(filtered);
     } else {
       setInterestSuggestions([]);
-    }
-  };
-
-  const handleLinkedInScrape = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!linkedinUrl.trim()) return;
-    if (!isValidLinkedInUrl(linkedinUrl)) {
-      setScrapingError("Please enter a valid LinkedIn profile URL (e.g., https://www.linkedin.com/in/username).");
-      return;
-    }
-
-    setIsScrapingLinkedin(true);
-    setScrapingError(null);
-    setScrapingProgress([]);
-
-    try {
-      const parsedData = await scrapeLinkedInProfile(linkedinUrl, (prog) => {
-        setScrapingProgress(prev => [...prev, prog]);
-      });
-
-      setFormData(prev => ({
-        ...prev,
-        currentRole: parsedData.currentRole || "",
-        industry: parsedData.industry || "",
-        yearsOfExperience: typeof parsedData.yearsOfExperience === "number" ? parsedData.yearsOfExperience : 0,
-        topSkills: Array.isArray(parsedData.topSkills) ? parsedData.topSkills : [],
-        interests: Array.isArray(parsedData.interests) ? parsedData.interests : [],
-        location: parsedData.location || ""
-      }));
-
-      // Short delay for the user to see the success state
-      await new Promise(r => setTimeout(r, 1200));
-      setIsScrapingLinkedin(false);
-      nextStep();
-    } catch (err: any) {
-      console.error(err);
-      setScrapingError(`${err.message || "Failed to parse LinkedIn Profile URL."}`);
-      setIsScrapingLinkedin(false);
     }
   };
 
@@ -1209,7 +1163,7 @@ const AssessmentForm = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (!isScrapingLinkedin && !isAnalyzingResume) {
+                  if (!isAnalyzingResume) {
                     setActiveTab("resume");
                     setScrapingError(null);
                   }
@@ -1219,7 +1173,7 @@ const AssessmentForm = ({
                     ? "bg-white dark:bg-gray-700 text-black dark:text-white shadow-sm" 
                     : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
                 }`}
-                disabled={isScrapingLinkedin || isAnalyzingResume}
+                disabled={isAnalyzingResume}
               >
                 <FileText size={15} />
                 Upload Resume
@@ -1227,7 +1181,7 @@ const AssessmentForm = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (!isScrapingLinkedin && !isAnalyzingResume) {
+                  if (!isAnalyzingResume) {
                     setActiveTab("linkedin");
                     setScrapingError(null);
                   }
@@ -1237,7 +1191,7 @@ const AssessmentForm = ({
                     ? "bg-white dark:bg-gray-700 text-black dark:text-white shadow-sm" 
                     : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
                 }`}
-                disabled={isScrapingLinkedin || isAnalyzingResume}
+                disabled={isAnalyzingResume}
               >
                 <Linkedin size={15} className={activeTab === "linkedin" ? "text-[#0077b5]" : ""} />
                 LinkedIn Import
@@ -1276,179 +1230,55 @@ const AssessmentForm = ({
               </div>
             ) : (
               <div className="p-5 sm:p-8 border border-gray-100 dark:border-gray-800 rounded-3xl sm:rounded-[32px] bg-gray-50/50 dark:bg-gray-900/50">
-                {isScrapingLinkedin ? (
-                  <div className="space-y-6">
-                    <div className="flex items-center justify-between border-b border-gray-100 dark:border-gray-800 pb-4">
-                      <div className="flex items-center gap-3">
-                        <div className="animate-pulse w-8 h-8 rounded-full bg-blue-50 dark:bg-blue-950/40 flex items-center justify-center">
-                          <Linkedin size={18} className="text-[#0077b5]" />
-                        </div>
-                        <div>
-                          <p className="font-semibold text-sm dark:text-white">LinkedIn Crawler Active</p>
-                          <p className="text-xs text-gray-400 dark:text-gray-500">Executing background extraction pipeline...</p>
-                        </div>
-                      </div>
-                      <Loader2 size={20} className="animate-spin text-[#0077b5]" />
+                <form onSubmit={handleLinkedInRawTextParse} className="space-y-6">
+                  <div className="text-center max-w-md mx-auto">
+                    <div className="w-12 h-12 bg-blue-50 dark:bg-blue-950/30 text-[#0077b5] rounded-2xl flex items-center justify-center mx-auto mb-4">
+                      <Linkedin size={24} />
                     </div>
-
-                    {/* Animated Scanning Progress Bar */}
-                    <div className="h-1.5 w-full bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden relative">
-                      <motion.div 
-                        initial={{ x: "-100%" }}
-                        animate={{ x: "100%" }}
-                        transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
-                        className="absolute h-full w-1/3 bg-[#0077b5] rounded-full"
-                      />
-                    </div>
-
-                    {/* Scraping Terminal logs */}
-                    <div className="p-4 bg-gray-900 rounded-xl font-mono text-[11px] leading-relaxed select-text shadow-inner max-h-[220px] overflow-y-auto space-y-1.5 border border-gray-800 custom-scrollbar text-gray-300">
-                      {scrapingProgress.map((prog, idx) => (
-                        <div key={idx} className="flex gap-2">
-                          <span className="text-gray-650 shrink-0">[{prog.timestamp}]</span>
-                          <span className={
-                            prog.type === "success" ? "text-emerald-400" :
-                            prog.type === "warn" ? "text-amber-400" :
-                            prog.type === "error" ? "text-rose-400" :
-                            "text-[#00c0ff]"
-                          }>
-                            {prog.type === "success" ? "✔" : prog.type === "warn" ? "⚠" : prog.type === "error" ? "✖" : "❯"}
-                          </span>
-                          <span className="flex-1 whitespace-pre-wrap">{prog.message}</span>
-                        </div>
-                      ))}
-                      <div className="animate-pulse inline-block w-2 h-3 bg-emerald-400 ml-1" />
-                    </div>
+                    <h4 className="text-lg font-medium dark:text-white mb-2">Paste Profile Text</h4>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                      Press <kbd className="px-1 py-0.5 bg-gray-100 dark:bg-gray-800 border dark:border-gray-700 rounded text-[9px] font-mono">Ctrl+A</kbd> and <kbd className="px-1 py-0.5 bg-gray-100 dark:bg-gray-800 border dark:border-gray-700 rounded text-[9px] font-mono">Ctrl+C</kbd> on your LinkedIn profile page, then paste the contents below. We will parse your exact job roles and skills with zero guesses!
+                    </p>
                   </div>
-                ) : (
-                  <div className="space-y-6">
-                    {/* Method Selector Tabs */}
-                    <div className="flex bg-gray-150 dark:bg-gray-800 p-1.5 rounded-2xl mb-2 max-w-sm mx-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLinkedinMethod("url");
-                          setScrapingError(null);
-                        }}
-                        className={`flex-1 py-2.5 text-xs font-semibold rounded-xl transition-all ${
-                          linkedinMethod === "url"
-                            ? "bg-white dark:bg-gray-700 text-[#0077b5] dark:text-white shadow-sm"
-                            : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
-                        }`}
-                      >
-                        Public Profile URL
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLinkedinMethod("paste");
-                          setScrapingError(null);
-                        }}
-                        className={`flex-1 py-2.5 text-xs font-semibold rounded-xl transition-all ${
-                          linkedinMethod === "paste"
-                            ? "bg-white dark:bg-gray-700 text-[#0077b5] dark:text-white shadow-sm"
-                            : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
-                        }`}
-                      >
-                        Paste Copied Text (Exact)
-                      </button>
+
+                  {scrapingError && (
+                    <div className="p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/50 rounded-xl text-rose-650 dark:text-rose-450 text-xs flex items-start gap-2.5">
+                      <AlertCircle size={16} className="shrink-0 mt-0.5 text-rose-500" />
+                      <span className="flex-1 whitespace-pre-wrap">{scrapingError}</span>
                     </div>
+                  )}
 
-                    {linkedinMethod === "url" ? (
-                      <form onSubmit={handleLinkedInScrape} className="space-y-6">
-                        <div className="text-center max-w-md mx-auto">
-                          <div className="w-12 h-12 bg-blue-50 dark:bg-blue-950/30 text-[#0077b5] rounded-2xl flex items-center justify-center mx-auto mb-4">
-                            <Linkedin size={24} />
-                          </div>
-                          <h4 className="text-lg font-medium dark:text-white mb-2">Import from LinkedIn URL</h4>
-                          <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                            Insert your public profile URL (e.g., <code className="px-1.5 py-0.5 bg-gray-100 dark:bg-gray-850 rounded font-mono text-[10px]">linkedin.com/in/username</code>). Our crawler will securely simulate scraping the experiences, keywords, and headers to auto-populate your form.
-                          </p>
-                        </div>
+                  <div className="space-y-2">
+                    <label htmlFor="linkedin-raw-text" className="block text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">Pasted Profile Text</label>
+                    <textarea 
+                      id="linkedin-raw-text"
+                      value={linkedinRawText}
+                      onChange={e => {
+                        setLinkedinRawText(e.target.value);
+                        if (scrapingError) setScrapingError(null);
+                      }}
+                      rows={6}
+                      placeholder="Paste your biography, experience, or whole page text here..."
+                      className="w-full p-4 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#0077b5]/15 focus:border-[#0077b5] dark:text-white text-base sm:text-sm"
+                    />
+                  </div>
 
-                        {scrapingError && (
-                          <div className="p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/50 rounded-xl text-rose-650 dark:text-rose-450 text-xs flex items-start gap-2.5">
-                            <AlertCircle size={16} className="shrink-0 mt-0.5 text-rose-500" />
-                            <span className="flex-1 whitespace-pre-wrap">{scrapingError}</span>
-                          </div>
-                        )}
-
-                        <div className="space-y-2">
-                          <label htmlFor="linkedin-url" className="block text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">Public Profile URL</label>
-                          <input 
-                            id="linkedin-url"
-                            type="text"
-                            value={linkedinUrl}
-                            onChange={e => {
-                              setLinkedinUrl(e.target.value);
-                              if (scrapingError) setScrapingError(null);
-                            }}
-                            placeholder="https://www.linkedin.com/in/your-profile-slug"
-                            className="w-full p-4 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#0077b5]/15 focus:border-[#0077b5] dark:text-white text-base sm:text-sm"
-                          />
-                        </div>
-
-                        <button
-                          type="submit"
-                          disabled={!linkedinUrl.trim()}
-                          className="w-full py-4 min-h-[44px] bg-[#0077b5] hover:bg-[#005e93] text-white rounded-2xl font-semibold disabled:opacity-50 transition-all flex items-center justify-center gap-2 text-sm shadow-md shadow-[#0077b5]/10"
-                        >
-                          Extract Profile Details <ArrowRight size={16} />
-                        </button>
-                      </form>
+                  <button
+                    type="submit"
+                    disabled={!linkedinRawText.trim() || isParsingRawText}
+                    className="w-full py-4 min-h-[44px] bg-[#0077b5] hover:bg-[#005e93] text-white rounded-2xl font-semibold disabled:opacity-50 transition-all flex items-center justify-center gap-2 text-sm shadow-md shadow-[#0077b5]/10"
+                  >
+                    {isParsingRawText ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" /> Parsing Copied Text...
+                      </>
                     ) : (
-                      <form onSubmit={handleLinkedInRawTextParse} className="space-y-6">
-                        <div className="text-center max-w-md mx-auto">
-                          <div className="w-12 h-12 bg-blue-50 dark:bg-blue-950/30 text-[#0077b5] rounded-2xl flex items-center justify-center mx-auto mb-4">
-                            <Linkedin size={24} />
-                          </div>
-                          <h4 className="text-lg font-medium dark:text-white mb-2">Paste Profile Text</h4>
-                          <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                            Press <kbd className="px-1 py-0.5 bg-gray-100 dark:bg-gray-800 border dark:border-gray-700 rounded text-[9px] font-mono">Ctrl+A</kbd> and <kbd className="px-1 py-0.5 bg-gray-100 dark:bg-gray-800 border dark:border-gray-700 rounded text-[9px] font-mono">Ctrl+C</kbd> on your LinkedIn profile page, then paste the contents below. We will parse your exact job roles and skills with zero guesses!
-                          </p>
-                        </div>
-
-                        {scrapingError && (
-                          <div className="p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/50 rounded-xl text-rose-650 dark:text-rose-450 text-xs flex items-start gap-2.5">
-                            <AlertCircle size={16} className="shrink-0 mt-0.5 text-rose-500" />
-                            <span className="flex-1 whitespace-pre-wrap">{scrapingError}</span>
-                          </div>
-                        )}
-
-                        <div className="space-y-2">
-                          <label htmlFor="linkedin-raw-text" className="block text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">Pasted Profile Text</label>
-                          <textarea 
-                            id="linkedin-raw-text"
-                            value={linkedinRawText}
-                            onChange={e => {
-                              setLinkedinRawText(e.target.value);
-                              if (scrapingError) setScrapingError(null);
-                            }}
-                            rows={6}
-                            placeholder="Paste your biography, experience, or whole page text here..."
-                            className="w-full p-4 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#0077b5]/15 focus:border-[#0077b5] dark:text-white text-base sm:text-sm"
-                          />
-                        </div>
-
-                        <button
-                          type="submit"
-                          disabled={!linkedinRawText.trim() || isParsingRawText}
-                          className="w-full py-4 min-h-[44px] bg-[#0077b5] hover:bg-[#005e93] text-white rounded-2xl font-semibold disabled:opacity-50 transition-all flex items-center justify-center gap-2 text-sm shadow-md shadow-[#0077b5]/10"
-                        >
-                          {isParsingRawText ? (
-                            <>
-                              <Loader2 size={16} className="animate-spin" /> Parsing Copied Text...
-                            </>
-                          ) : (
-                            <>
-                              Parse Profile Content <ArrowRight size={16} />
-                            </>
-                          )}
-                        </button>
-                      </form>
+                      <>
+                        Parse Profile Content <ArrowRight size={16} />
+                      </>
                     )}
-                  </div>
-                )}
+                  </button>
+                </form>
               </div>
             )}
 

@@ -46,7 +46,7 @@ Options for `generate()`:
 | `prompt` or `messages` | A single turn, or full chat history. Use `buildChatTurns(history, message)` to convert frontend `{role: 'user' or 'model', text}` arrays. |
 | `schema` | JSON schema. Claude is constrained to output valid matching JSON. Write schemas with the `Type.*` constants; `additionalProperties: false` is added automatically. |
 | `effort` | `'low'`, `'medium'` or `'high'`. Turns on adaptive thinking. Use `high` for the resume optimizer, pivot analysis and resume parsing. |
-| `webSearch` | Server-side web search. Use it only where live market data matters: pivot analysis, new roles, hiring-company verification, LinkedIn lookup. Routes that use it return prose with JSON inside, parsed with `extractJson()`, because they do not use `schema`. |
+| `webSearch` | Server-side web search. Use it only where live market data matters: pivot analysis, new roles, hiring-company verification. Routes that use it return prose with JSON inside, parsed with `extractJson()`, because they do not use `schema`. |
 | `attachment` | A PDF or image (png, jpeg, gif or webp) as base64. |
 
 Other details:
@@ -68,7 +68,6 @@ Other details:
 | --- | --- |
 | `extract-document` | Text from a PDF or image resume. Tries pdfjs first, then Claude. |
 | `parse-resume` | Structured profile from resume text. |
-| `scrape-linkedin` | Public profile lookup. Returns `found: false` rather than guessing. |
 | `analyze-pivot` | Main AI-disruption pivot analysis, with 5 roles. |
 | `more-roles` | Additional roles. |
 | `coach-chat` | Career coach chat. |
