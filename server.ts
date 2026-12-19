@@ -3,10 +3,11 @@ import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { GoogleGenAI, Type, ThinkingLevel, Modality } from '@google/genai';
+import { generate, buildChatTurns, parseModelError, hasApiKey, isSupportedAttachment, MODELS, Type } from './claude.js';
 import { COMMON_SKILLS, TECHNICAL_SKILLS, SOFT_SKILLS, COMMON_ROLES, INDUSTRIES } from './src/constants.js';
 
-dotenv.config();
+// .env.local (gitignored, per README) wins over .env; dotenv only reads .env by default.
+dotenv.config({ path: ['.env.local', '.env'], quiet: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,22 +16,6 @@ const app = express();
 const PORT = 3000;
 
 app.use(express.json({ limit: '25mb' }));
-
-// Initialize Gemini on server with aistudio-build telemetry header
-const getGenAI = () => {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured on the server');
-  }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-};
 
 function extractJson(rawText: string): any {
   if (!rawText) return null;
@@ -55,6 +40,21 @@ function extractJson(rawText: string): any {
       return null;
     }
   }
+}
+
+// CLAUDE.md bans em and en dashes in user-facing output. Web-search routes can't use
+// structured outputs, so prompts alone don't hold; this is the backstop.
+function stripDashes<T>(value: T): T {
+  if (typeof value === 'string') {
+    return value
+      .replace(/(\d)\s*[\u2013\u2014]\s*(\d)/g, '$1 to $2')
+      .replace(/\s*[\u2013\u2014]\s*/g, ', ') as unknown as T;
+  }
+  if (Array.isArray(value)) return value.map(stripDashes) as unknown as T;
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, stripDashes(v)])) as T;
+  }
+  return value;
 }
 
 // -------------------------------------------------------------
@@ -1254,17 +1254,21 @@ RULES FOR FIELD EXTRACTION:
 const PIVOT_SYSTEM_INSTRUCTION = `You are a world-class AI Career Pivot Architect and Executive Labor Economist.
 Analyze the candidate's career pivot potential in the context of 2026 AI disruption.
 CRITICAL INSTRUCTIONS:
-1. USE GOOGLE SEARCH actively to find current, verified 2026 job market data, real hiring companies, and live job openings tailored to the candidate's exact background and target location.
+1. USE WEB SEARCH actively to find current, verified 2026 job market data, real hiring companies, and live job openings tailored to the candidate's exact background and target location.
 2. STRICT REQUIREMENT FOR "topCompanies":
    - For EACH suggested role, you MUST ONLY include companies that are ACTIVELY HIRING for this specific job title in 2026 with live job postings.
-   - Use Google Search to verify real-time open requisitions on job boards (Google Jobs, LinkedIn, Indeed, Greenhouse, Lever, Workday) and corporate career portals for "<Role Title>".
+   - Use web search to verify real-time open requisitions on job boards (Google Jobs, LinkedIn, Indeed, Greenhouse, Lever, Workday) and corporate career portals for "<Role Title>".
    - Discard any company that is not actively recruiting for this specific role. Do NOT list famous companies unless they have active openings for this role.
    - Return 3 to 4 verified hiring companies with clean corporate names (e.g. "Datadog", "ServiceNow", "Stripe", "Epic Systems", "PwC").
 3. For EVERY suggested role, provide an explicit, highly-persuasive "whyYouMatch" explanation (2-3 sentences) detailing WHY this candidate's specific background (current role, domain knowledge, years of experience, and explicit skills) translates directly into success in this pivot path.
 4. Include "matchedTransferableSkills" (array of 3-5 specific skills from their profile that transfer seamlessly into this role).
 5. Include "googleJobsQuery" (ONLY the exact role title itself, without extra words like city, "jobs", or "2026").
 6. Rank all suggested roles strictly descending by highest skill match percentage (e.g. 94%, 87%, 81%, 76%, 70%).
-7. Output ONLY raw JSON format matching the schema.`;
+7. NO SALARY FIGURES IN PROSE: Do not state pay, salary or compensation numbers in any text field (riskReasoning, marketOutlook, personalizedAdvice, descriptions, action plans). The app computes every salary figure separately, so any number you write will contradict it.
+8. NO UNSOURCED STATISTICS: Every number in prose (percentages, multipliers like "3x faster", growth rates) must come from a source you found in search. If you have no source, describe the point qualitatively instead.
+9. NO EM DASHES OR EN DASHES anywhere in the output. Write ranges with "to" (for example "60 to 90 days") and use commas, periods or colons elsewhere.
+10. Do not name any company in whyYouMatch or descriptions that is not in that role's topCompanies.
+11. Output ONLY raw JSON format matching the schema.`;
 
 const ATS_OPTIMIZER_SYSTEM_INSTRUCTION = `You are an expert executive resume writer, ATS systems architect, and technical recruiter.
 Your goal is to read the candidate's ENTIRE resume and target job description thoroughly, audit every detail honestly, and produce a COMPLETE, deeply tailored, ready-to-submit resume.
@@ -1272,17 +1276,25 @@ Your goal is to read the candidate's ENTIRE resume and target job description th
 CRITICAL RULES:
 1. NEVER copy-paste or echo raw input text, file headers, or placeholders. You MUST write a genuinely rewritten, polished, cohesive resume in "rewrittenResume".
 2. READ EVERY PAGE & ROLE: Preserve the candidate's real contact info, real employers, real job titles (adjusted only where appropriate or clarified, never fabricated), real dates, real education, and real certifications while rewriting summaries, skills, and every experience bullet for maximum ATS alignment and quantified business impact.
-3. TAILOR EVERYTHING TO THE TARGET ROLE / JOB DESCRIPTION: Weave high-priority Tier 1 and Tier 2 keywords from the target job description truthfully and naturally into the Summary, Skills, and Work Experience bullets.
-4. LEAD WITH BUSINESS IMPACT & ACTION + METHOD + RESULT: Start every experience bullet with strong action verbs (Led, Built, Designed, Improved, Increased, Reduced, Automated, Launched, Delivered, Optimized, Scaled) and follow Action + Method + Quantified/Observable Result. Include 3 to 5 strong bullets per major role.
+3. TAILOR EVERYTHING TO THE TARGET ROLE / JOB DESCRIPTION: Weave high-priority Tier 1 and Tier 2 keywords from the target job description into the Summary, Skills, and Work Experience bullets ONLY where the original resume already shows that work. A keyword the resume cannot support stays out of the rewrite and goes in tier1Missing / tier2Missing and contentGaps instead.
+4. LEAD WITH BUSINESS IMPACT & ACTION + METHOD + RESULT: Start every experience bullet with strong action verbs (Led, Built, Designed, Improved, Increased, Reduced, Automated, Launched, Delivered, Optimized, Scaled) and follow Action + Method + Result, where the result is one the resume states. Keep each role's bullet count at or below the original: never add a bullet for work the resume does not describe. If a bullet has no stated result, keep it without one and record the missing metric in changeLog metricStatus.
 5. INTEGRATE USER CONTEXT: If the candidate indicated they are a Career Changer, address transferable skill parallels explicitly in audit.careerChanger and reframe their summary/bullets around those bridges. If Employment Gaps or Optional Achievements are provided, weave them tactfully and effectively.
 6. HONEST AUDIT & OVERCLAIM CHECK: Score honestly from 1 to 100 across job alignment, quantification, impact, clarity, skills relevance, leadership, progression, readability, and interview potential. Flag unsupported claims in vocabularyOverclaimAudit and timeline/date issues in contradictionCheck / formattingIssuesDetected.
 7. NO UNSTABLE DASHES IN PROSE: In audit reasoning, changeLog explanations, and narrative fields, avoid em dashes and en dashes (—, –); use commas, periods, or colons. (Standard date ranges like "2022 - 2026" in the resume text are acceptable, or use "to".)
 8. TERMINOLOGY: Always use "M&A" instead of "M and A" or "Mergers and Acquisitions".
-9. COMPLETE "rewrittenResume": Must be clean, scannable, plain-text formatted with clear section headings (e.g., PROFESSIONAL SUMMARY, CORE COMPETENCIES, PROFESSIONAL EXPERIENCE, EDUCATION & CERTIFICATIONS), crisp line breaks, and zero markdown code fences.`;
+9. COMPLETE "rewrittenResume": Must be clean, scannable, single-column plain text with crisp line breaks and zero markdown code fences, in this layout:
+   - Line 1: full name. Line 2: City, ST | phone | email | LinkedIn, using only the contact details the resume gives.
+   - PROFESSIONAL SUMMARY: 2 to 3 sentences positioning the candidate for the target role.
+   - CORE COMPETENCIES: one line of competencies separated by " | ".
+   - PROFESSIONAL EXPERIENCE: one header line per role, "Company, City, ST | Title | Mon YYYY - Mon YYYY" (use only the location and date detail the resume gives), then its bullets starting with "- ".
+   - EDUCATION: "Degree, School, City, ST | Date", then "Certifications: A | B" on its own line only when certifications exist.
+   - TECHNICAL SKILLS: when the resume lists enough tools to group, one line per category ("Data & Analytics: Excel | SQL"); otherwise a single line. Include a section only when the resume has content for it, and name each heading after what it actually holds: "EDUCATION" when there are no certifications, "EDUCATION & CERTIFICATIONS" only when both exist.
+10. FACTS-ONLY REWRITE: Every sentence in the summary and every bullet must trace to a specific line of the original resume or the candidate's optional inputs. Rewording, reordering and stronger verbs are allowed. Adding audiences (for example "business stakeholders", "senior leaders"), scope, frequency, collaboration, outcomes or responsibilities that the resume does not state is not allowed, even when the target role expects them. Write the summary in past tense for experience that has ended and present tense only for a current role. Before finishing, reread each rewritten bullet against its original and delete any clause you cannot trace.`;
 
 const GENERATE_RESUME_SYSTEM_INSTRUCTION = `You are an expert executive resume writer and recruiter.
 Generate tailored resume sections (summary, experience, skills) aligned specifically to the target role and job description based faithfully on the candidate's profile and experience.
-Use Action + Method + Result bullets starting with strong action verbs, 3 to 5 bullets per role, realistic extrapolation without inventing fake employers or degrees, and natural punctuation without em dashes or en dashes.`;
+Use Action + Method + Result bullets starting with strong action verbs and natural punctuation without em dashes or en dashes.
+FACTS ONLY: Every bullet must be a rewrite of something the candidate's resume or profile actually states. Do not add bullets, duties, tools, skills, metrics, employers, titles, dates or degrees that the input does not contain, even if they are typical for the role. If a role has only 2 real bullets, return 2 bullets. Skills may only list skills shown in the input. Where a metric would help but is missing, keep the bullet without one rather than inventing it.`;
 
 function isRawBinaryOrPdf(text: string): boolean {
   if (!text || typeof text !== 'string') return false;
@@ -1294,90 +1306,6 @@ function isRawBinaryOrPdf(text: string): boolean {
   const replacementChars = (trimmed.match(/\uFFFD/g) || []).length;
   if (trimmed.length > 50 && replacementChars / trimmed.length > 0.03) return true;
   return false;
-}
-
-function parseGeminiError(err: any): { status: number; message: string } {
-  const raw = String(err?.message || err || 'Unknown Gemini error');
-  let parsedCode: number | undefined = typeof err?.status === 'number' ? err.status : undefined;
-  let parsedMsg = raw;
-
-  try {
-    const inner = extractJson(raw);
-    if (inner?.error?.code) parsedCode = Number(inner.error.code);
-    if (inner?.error?.message) parsedMsg = String(inner.error.message);
-  } catch {
-    // Keep raw message
-  }
-
-  if (parsedCode === 402 || raw.includes('prepayment') || raw.includes('depleted')) {
-    return {
-      status: 402,
-      message: 'Your Gemini API key billing credits are depleted (HTTP 402). Please update your key or billing settings in Settings > Secrets.'
-    };
-  }
-  if (parsedCode === 429 || raw.includes('RESOURCE_EXHAUSTED') || raw.includes('rate limit') || raw.includes('quota')) {
-    return {
-      status: 429,
-      message: 'Gemini API rate limit reached temporarily. Please wait a few seconds and try again.'
-    };
-  }
-  if (parsedCode === 403 || parsedCode === 401 || raw.includes('PERMISSION_DENIED') || raw.includes('API_KEY_INVALID')) {
-    return {
-      status: 403,
-      message: 'Gemini API authentication failed. Please check GEMINI_API_KEY in Settings > Secrets.'
-    };
-  }
-  if (parsedCode === 404 || raw.includes('NOT_FOUND')) {
-    return {
-      status: 502,
-      message: `Configured Gemini model is unavailable: ${parsedMsg}`
-    };
-  }
-  return {
-    status: parsedCode && parsedCode >= 400 && parsedCode < 600 ? parsedCode : 502,
-    message: parsedMsg.slice(0, 300)
-  };
-}
-
-function isRetryableGeminiError(err: any): boolean {
-  const raw = String(err?.message || err || '');
-  if (raw.includes('402') || raw.includes('prepayment') || raw.includes('depleted')) return false;
-  if (raw.includes('400') || raw.includes('401') || raw.includes('403') || raw.includes('404')) return false;
-  return (
-    raw.includes('429') ||
-    raw.includes('500') ||
-    raw.includes('502') ||
-    raw.includes('503') ||
-    raw.includes('504') ||
-    raw.includes('UNAVAILABLE') ||
-    raw.includes('ETIMEDOUT') ||
-    raw.includes('ECONNRESET') ||
-    raw.includes('fetch failed')
-  );
-}
-
-async function callGeminiWithRetry<T>(
-  operation: () => Promise<T>,
-  serviceContext: string,
-  maxRetries: number = 2
-): Promise<T> {
-  let lastErr: any;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      return await operation();
-    } catch (err: any) {
-      lastErr = err;
-      if (attempt < maxRetries && isRetryableGeminiError(err)) {
-        const { message } = parseGeminiError(err);
-        console.log(`[PivotAI Engine] Retrying ${serviceContext} (attempt ${attempt + 2}/${maxRetries + 1}) after transient error: ${message}`);
-        const delayMs = Math.min(5000, 1200 * Math.pow(2, attempt) + Math.floor(Math.random() * 400));
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-        continue;
-      }
-      throw err;
-    }
-  }
-  throw lastErr;
 }
 
 // API Endpoints
@@ -1475,7 +1403,7 @@ async function extractPdfTextOnServer(base64Data: string): Promise<string> {
   }
 }
 
-app.post('/api/gemini/extract-document', async (req: Request, res: Response) => {
+app.post('/api/ai/extract-document', async (req: Request, res: Response) => {
   const { base64Data, mimeType, fileName } = req.body;
   if (!base64Data || typeof base64Data !== 'string') {
     return res.status(400).json({ error: 'Document base64 data is required' });
@@ -1491,38 +1419,25 @@ app.post('/api/gemini/extract-document', async (req: Request, res: Response) => 
     }
   }
 
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+  if (!isSupportedAttachment(normalizedMime)) {
+    return res.status(415).json({
+      error: 'Unsupported file type. Please upload a PDF, PNG, JPEG, GIF, or WEBP file, or paste your resume text.'
+    });
+  }
+
+  if (!hasApiKey()) {
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   try {
-    const ai = getGenAI();
-    const response = await callGeminiWithRetry(
-      () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType: normalizedMime,
-                  data: base64Data,
-                },
-              },
-              {
-                text: `Extract the COMPLETE text content of this entire resume document (${fileName || 'resume'}) accurately from top to bottom across EVERY page.
+    const response = await generate({
+      attachment: { base64Data, mimeType: normalizedMime },
+      prompt: `Extract the COMPLETE text content of this entire resume document (${fileName || 'resume'}) accurately from top to bottom across EVERY page.
 Preserve section headers, contact information, job titles, companies, employment dates, bullet points, technical skills, education, and certifications verbatim in clean reading order.
 If the document has multiple columns, read each column cleanly without scrambling lines together.
-Do NOT summarize, skip, truncate, or add commentary. Output ONLY the extracted plain resume text.`
-              },
-            ],
-          },
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
-          },
-        }),
-      'document text extractor'
-    );
+Do NOT summarize, skip, truncate, or add commentary. Output ONLY the extracted plain resume text.`,
+      effort: 'medium',
+    });
 
     const extracted = (response.text || '').trim();
     if (!extracted || extracted.length < 20 || isRawBinaryOrPdf(extracted)) {
@@ -1533,12 +1448,12 @@ Do NOT summarize, skip, truncate, or add commentary. Output ONLY the extracted p
 
     return res.json({ text: extracted });
   } catch (err: any) {
-    const { status, message } = parseGeminiError(err);
+    const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
   }
 });
 
-app.post('/api/gemini/parse-resume', async (req: Request, res: Response) => {
+app.post('/api/ai/parse-resume', async (req: Request, res: Response) => {
   const { text } = req.body;
   if (!text || typeof text !== 'string' || !text.trim()) {
     return res.status(400).json({ error: 'Resume text is required' });
@@ -1548,41 +1463,32 @@ app.post('/api/gemini/parse-resume', async (req: Request, res: Response) => {
       error: 'The uploaded resume could not be decoded into readable text (raw PDF/binary bytes detected). Please re-upload your PDF or paste your resume text.'
     });
   }
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+  if (!hasApiKey()) {
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   try {
-    const ai = getGenAI();
-    const response = await callGeminiWithRetry(
-      () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: `Reference Year is 2026 (November 2026).
+    const response = await generate({
+      prompt: `Reference Year is 2026 (November 2026).
 Read the ENTIRE resume text carefully from start to finish before extracting fields.
 Extract ONLY facts explicitly provided in the candidate text below. If a field such as location or currentRole is not provided by the candidate, leave it empty.
 
 Text to parse:
 ${text.substring(0, 45000)}`,
-          config: {
-            systemInstruction: PARSE_RESUME_SYSTEM_INSTRUCTION,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                currentRole: { type: Type.STRING },
-                industry: { type: Type.STRING },
-                yearsOfExperience: { type: Type.INTEGER },
-                topSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
-                location: { type: Type.STRING }
-              },
-              required: ['currentRole', 'industry', 'yearsOfExperience', 'topSkills', 'location']
-            }
-          }
-        }),
-      'resume parser'
-    );
+      system: PARSE_RESUME_SYSTEM_INSTRUCTION,
+      effort: 'high',
+      schema: {
+        type: Type.OBJECT,
+        properties: {
+          currentRole: { type: Type.STRING },
+          industry: { type: Type.STRING },
+          yearsOfExperience: { type: Type.INTEGER },
+          topSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
+          location: { type: Type.STRING }
+        },
+        required: ['currentRole', 'industry', 'yearsOfExperience', 'topSkills', 'location']
+      }
+    });
 
     const parsed = JSON.parse(response.text || '{}');
     if (parsed && typeof parsed.currentRole === 'string') {
@@ -1607,14 +1513,14 @@ ${text.substring(0, 45000)}`,
         location: sanitizedLoc
       });
     }
-    return res.status(502).json({ error: 'Gemini returned an unexpected format while parsing your resume.' });
+    return res.status(502).json({ error: 'The AI model returned an unexpected format while parsing your resume.' });
   } catch (err: any) {
-    const { status, message } = parseGeminiError(err);
+    const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
   }
 });
 
-app.post('/api/gemini/scrape-linkedin', async (req: Request, res: Response) => {
+app.post('/api/ai/scrape-linkedin', async (req: Request, res: Response) => {
   const { url, handle: reqHandle } = req.body;
   if (!url) {
     return res.status(400).json({ error: 'LinkedIn URL is required' });
@@ -1660,17 +1566,16 @@ app.post('/api/gemini/scrape-linkedin', async (req: Request, res: Response) => {
     // Non-fatal if fetch is blocked or timed out
   }
 
-  if (process.env.GEMINI_API_KEY) {
+  if (hasApiKey()) {
     try {
-      const ai = getGenAI();
-      const prompt = `You are a strict fact-based talent researcher. Reference year is 2026.
+        const prompt = `You are a strict fact-based talent researcher. Reference year is 2026.
 Look up ONLY verified, publicly indexed information for this EXACT LinkedIn profile:
 - Target URL: ${url}
 - Handle / Slug: ${handle}
 ${publicMeta ? `- Scraped Page Metadata:\n${publicMeta}` : ''}
 
 STRICT ANTI-HALLUCINATION RULES:
-1. Use Google Search to check "site:linkedin.com/in/${handle}".
+1. Use web search to check "site:linkedin.com/in/${handle}".
 2. ONLY extract facts explicitly present on that exact profile (${handle}). If the profile is private, unavailable, or unindexed, set verified=false and return empty strings / 0 / [].
 3. NEVER guess a job title, location, years of experience, or skills from the username/handle words or from a different person!
 4. currentRole: Exact current or most recent job title stated on the profile (strip company/city clutter), or "" if not verified.
@@ -1690,18 +1595,11 @@ Output ONLY valid JSON matching this structure:
   "location": "string"
 }`;
 
-      const response = await callGeminiWithRetry(
-        () =>
-          ai.models.generateContent({
-            model: 'gemini-4-hydrogen',
-            contents: prompt,
-            config: {
-              tools: [{ googleSearch: {} }],
-              thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
-            }
-          }),
-        'linkedin scraper'
-      );
+      const response = await generate({
+        prompt: prompt,
+        webSearch: true,
+        effort: 'high',
+      });
 
       const parsed = extractJson(response.text || '{}');
       if (parsed && parsed.verified === true && parsed.currentRole && !/^(professional|employee)$/i.test(parsed.currentRole.trim())) {
@@ -1720,7 +1618,7 @@ Output ONLY valid JSON matching this structure:
         });
       }
     } catch (err: any) {
-      const { message } = parseGeminiError(err);
+      const { message } = parseModelError(err);
       console.log(`[PivotAI Engine] Notice in linkedin scraper: ${message}`);
     }
   }
@@ -1764,14 +1662,13 @@ interface VerifiedCompaniesResult {
 }
 
 async function verifyActivelyHiringCompanies(
-  ai: GoogleGenAI,
   roleTitle: string,
   location?: string,
   initialCandidates: string[] = []
 ): Promise<VerifiedCompaniesResult> {
   try {
     const loc = location && location.trim() ? location.trim() : 'US or Remote';
-    const verifyPrompt = `Live Google Search Task:
+    const verifyPrompt = `Live Web Search Task:
 Find and verify 3 to 4 employers that are ACTIVELY HIRING right now in 2026 for the role: "${roleTitle}" in ${loc}.
 Initial candidate employers: ${initialCandidates.join(', ') || 'None provided'}.
 
@@ -1791,20 +1688,12 @@ Return JSON format:
   ]
 }`;
 
-    const res = await callGeminiWithRetry(
-      () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: verifyPrompt,
-          config: {
-            systemInstruction: 'You are an executive talent acquisition director. Use Google Search to verify real-time 2026 active job openings, hiring employers, and their official corporate careers portal URLs. Return valid JSON only.',
-            tools: [{ googleSearch: {} }],
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM }
-          }
-        }),
-      `company verifier (${roleTitle})`,
-      1
-    );
+    const res = await generate({
+      prompt: verifyPrompt,
+      system: 'You are an executive talent acquisition director. Use web search to verify real-time 2026 active job openings, hiring employers, and their official corporate careers portal URLs. Return valid JSON only.',
+      webSearch: true,
+      effort: 'medium'
+    });
 
     const parsed = extractJson(res.text || '');
     if (parsed && Array.isArray(parsed.activelyHiringCompanies) && parsed.activelyHiringCompanies.length > 0) {
@@ -1831,17 +1720,16 @@ Return JSON format:
   };
 }
 
-app.post('/api/gemini/analyze-pivot', async (req: Request, res: Response) => {
+app.post('/api/ai/analyze-pivot', async (req: Request, res: Response) => {
   const { assessment } = req.body;
   if (!assessment) {
     return res.status(400).json({ error: 'Assessment data is required' });
   }
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+  if (!hasApiKey()) {
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   try {
-    const ai = getGenAI();
     const userProfileContent = `User Profile for 2026 AI Disruption Pivot Analysis:
 - Current Role: ${assessment.currentRole}
 - Industry: ${assessment.industry}
@@ -1853,7 +1741,7 @@ app.post('/api/gemini/analyze-pivot', async (req: Request, res: Response) => {
 - Status: ${assessment.isLaidOff ? 'Recently Laid Off' : 'Currently Employed'}
 
 INSTRUCTIONS:
-Take the time to thoroughly evaluate this candidate's full background and transferable skills, then use Google Search to find current 2026 market demand, verified companies actively hiring for each role, and realistic compensation.
+Take the time to thoroughly evaluate this candidate's full background and transferable skills, then use web search to find current 2026 market demand, and verified companies actively hiring for each role. Do not include salary figures; the app adds them.
 Provide a complete JSON object with:
 - riskLevel ("Low" | "Moderate" | "High")
 - riskReasoning
@@ -1866,23 +1754,16 @@ Provide a complete JSON object with:
 - actionPlan (5 concrete steps)
 - encouragingMessage`;
 
-    const response = await callGeminiWithRetry(
-      () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: userProfileContent,
-          config: {
-            systemInstruction: PIVOT_SYSTEM_INSTRUCTION,
-            tools: [{ googleSearch: {} }],
-            thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH }
-          }
-        }),
-      'pivot analysis'
-    );
+    const response = await generate({
+      prompt: userProfileContent,
+      system: PIVOT_SYSTEM_INSTRUCTION,
+      webSearch: true,
+      effort: 'high'
+    });
 
     const parsed = extractJson(response.text || '');
     if (!parsed || !Array.isArray(parsed.suggestedRoles) || parsed.suggestedRoles.length < 2) {
-      return res.status(502).json({ error: 'Gemini returned an incomplete pivot analysis. Please retry.' });
+      return res.status(502).json({ error: 'The AI model returned an incomplete pivot analysis. Please retry.' });
     }
 
     // Verify actively hiring companies in batches of 2 to avoid burst rate limits
@@ -1891,7 +1772,7 @@ Provide a complete JSON object with:
       await Promise.all(
         batch.map(async (r: any) => {
           const rawCompanies = Array.isArray(r.topCompanies) ? r.topCompanies : [];
-          const verified = await verifyActivelyHiringCompanies(ai, r.title, assessment.location, rawCompanies);
+          const verified = await verifyActivelyHiringCompanies(r.title, assessment.location, rawCompanies);
           if (verified.companies.length > 0) {
             r.topCompanies = verified.companies;
             r.companyCareerUrls = verified.careerUrls;
@@ -1925,26 +1806,25 @@ Provide a complete JSON object with:
       };
     });
     parsed.suggestedRoles.sort((a: any, b: any) => (b.skillMatch || 0) - (a.skillMatch || 0));
-    return res.json(parsed);
+    return res.json(stripDashes(parsed));
   } catch (err: any) {
-    const { status, message } = parseGeminiError(err);
+    const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
   }
 });
 
-app.post('/api/gemini/more-roles', async (req: Request, res: Response) => {
+app.post('/api/ai/more-roles', async (req: Request, res: Response) => {
   const { assessment, existingTitles = [], count = 3 } = req.body;
   if (!assessment) {
     return res.status(400).json({ error: 'Assessment data is required' });
   }
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+  if (!hasApiKey()) {
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   const existingSet = new Set<string>((existingTitles || []).map((t: string) => t.toLowerCase()));
 
   try {
-    const ai = getGenAI();
     const prompt = `Candidate profile for additional 2026 career pivot roles:
 - Current Role: ${assessment.currentRole}
 - Industry: ${assessment.industry}
@@ -1953,7 +1833,7 @@ app.post('/api/gemini/more-roles', async (req: Request, res: Response) => {
 - Location: ${assessment.location || 'Flexible'}
 
 CRITICAL REQUIREMENT:
-1. Use Google Search to find real 2026 job openings, verified hiring employers, and current compensation for candidates with this background.
+1. Use web search to find real 2026 job openings, and verified hiring employers for candidates with this background.
 2. Generate exactly ${count} NEW, high-growth 2026 pivot roles tailored specifically to this candidate.
 3. DO NOT repeat any of these existing titles: ${existingTitles.join(', ')}.
 4. For EACH role, provide an explicit "whyYouMatch" explanation (2-3 sentences) detailing why the candidate's specific background and skills make them an ideal fit.
@@ -1964,25 +1844,20 @@ CRITICAL REQUIREMENT:
 Output JSON format with array of objects in property "newRoles", each having:
 title, description, fullJobDescription, whyYouMatch, matchedTransferableSkills, googleJobsQuery, industryCategory, skillMatch (integer 60-95),
 remotePotential, topCompanies (3 real companies actively hiring for this role), skills (4-5 skills), requiredUpskilling (2 items with skill and url),
-roleActionPlan (3 steps with step, description, timeline).`;
+roleActionPlan (3 steps with step, description, timeline).
 
-    const response = await callGeminiWithRetry(
-      () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: prompt,
-          config: {
-            systemInstruction: 'You are an executive career transition architect. Use Google Search to find real-time 2026 jobs and hiring companies. Output JSON with "newRoles" array containing fullJobDescription for each role.',
-            tools: [{ googleSearch: {} }],
-            thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH }
-          }
-        }),
-      'more roles generator'
-    );
+RULES: Do not state salary or compensation figures anywhere (the app adds them). Every number in prose must come from a source you found; otherwise describe it qualitatively. Never use em dashes or en dashes; write ranges with "to". Do not name any company in whyYouMatch or descriptions that is not in that role's topCompanies.`;
+
+    const response = await generate({
+      prompt: prompt,
+      system: 'You are an executive career transition architect. Use web search to find real-time 2026 jobs and hiring companies. Output JSON with "newRoles" array containing fullJobDescription for each role.',
+      webSearch: true,
+      effort: 'high'
+    });
 
     const parsed = extractJson(response.text || '');
     if (!parsed || !Array.isArray(parsed.newRoles) || parsed.newRoles.length === 0) {
-      return res.status(502).json({ error: 'Gemini did not return new career paths. Please retry.' });
+      return res.status(502).json({ error: 'The AI model did not return new career paths. Please retry.' });
     }
 
     const filtered = parsed.newRoles.filter((r: any) => !existingSet.has((r.title || '').toLowerCase())).map((r: any) => {
@@ -2019,7 +1894,7 @@ roleActionPlan (3 steps with step, description, timeline).`;
       await Promise.all(
         batch.map(async (r: any) => {
           const rawCompanies = Array.isArray(r.topCompanies) ? r.topCompanies : [];
-          const verified = await verifyActivelyHiringCompanies(ai, r.title, assessment.location, rawCompanies);
+          const verified = await verifyActivelyHiringCompanies(r.title, assessment.location, rawCompanies);
           if (verified.companies.length > 0) {
             r.topCompanies = verified.companies;
             r.companyCareerUrls = verified.careerUrls;
@@ -2028,36 +1903,22 @@ roleActionPlan (3 steps with step, description, timeline).`;
       );
     }
 
-    return res.json({ newRoles: filtered });
+    return res.json({ newRoles: stripDashes(filtered) });
   } catch (err: any) {
-    const { status, message } = parseGeminiError(err);
+    const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
   }
 });
 
-app.post('/api/gemini/coach-chat', async (req: Request, res: Response) => {
+app.post('/api/ai/coach-chat', async (req: Request, res: Response) => {
   const { message, history, context } = req.body;
   if (!message || typeof message !== 'string') {
     return res.status(400).json({ error: 'Message is required' });
   }
 
   let lastCoachError = '';
-  if (process.env.GEMINI_API_KEY) {
-    const ai = getGenAI();
-    // Gemini multi-turn history must start with 'user' and alternate 'user' -> 'model'
-    const rawHistory = Array.isArray(history)
-      ? history.filter((m: any) => m && !m.isError && (m.role === 'user' || m.role === 'model') && typeof m.text === 'string' && m.text.trim())
-      : [];
-    const formattedHistory: { role: 'user' | 'model'; parts: { text: string }[] }[] = [];
-    for (const m of rawHistory) {
-      if (formattedHistory.length === 0 && m.role !== 'user') continue;
-      const lastRole = formattedHistory.length > 0 ? formattedHistory[formattedHistory.length - 1].role : null;
-      if (m.role === lastRole) continue;
-      formattedHistory.push({ role: m.role, parts: [{ text: m.text }] });
-    }
-    if (formattedHistory.length > 0 && formattedHistory[formattedHistory.length - 1].role === 'user') {
-      formattedHistory.pop();
-    }
+  if (hasApiKey()) {
+    const turns = buildChatTurns(history, message);
 
     const rolesSummary = (context?.suggestedRoles || [])
       .slice(0, 5)
@@ -2076,30 +1937,29 @@ Candidate Pivot Context:
 - Human-Edge Strengths: ${(context?.humanEdgeSkills || []).join(', ') || 'Not specified'}
 - Impacted Tasks: ${(context?.impactedTasks || []).join(', ') || 'Not specified'}`;
 
-    const modelsToTry = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+    const modelsToTry = [MODELS.fast, MODELS.primary];
     for (const modelName of modelsToTry) {
       try {
-        const chat = ai.chats.create({
+        const response = await generate({
           model: modelName,
-          history: formattedHistory,
-          config: { systemInstruction },
+          system: systemInstruction,
+          messages: turns,
+          maxTokens: 2048,
         });
-
-        const response = await chat.sendMessage({ message });
         const reply = (response.text || '').trim();
         if (reply) {
           return res.json({ text: reply, model: modelName });
         }
         lastCoachError = `Model ${modelName} returned an empty response.`;
       } catch (err: any) {
-        const { message: parsedMessage, status: parsedCode } = parseGeminiError(err);
+        const { message: parsedMessage, status: parsedCode } = parseModelError(err);
         console.log(`[PivotAI Engine] Notice in coach chat (${modelName}): ${parsedMessage}`);
-        lastCoachError = parsedMessage || 'Unable to reach Gemini.';
+        lastCoachError = parsedMessage || 'Unable to reach Claude.';
         if (parsedCode === 402 || parsedCode === 400 || parsedCode === 403) break;
       }
     }
   } else {
-    lastCoachError = 'GEMINI_API_KEY is not configured on the server.';
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   return res.status(502).json({
@@ -2107,7 +1967,7 @@ Candidate Pivot Context:
   });
 });
 
-app.post('/api/gemini/optimize-ats', async (req: Request, res: Response) => {
+app.post('/api/ai/optimize-ats', async (req: Request, res: Response) => {
   const {
     resumeText,
     targetRole,
@@ -2128,12 +1988,11 @@ app.post('/api/gemini/optimize-ats', async (req: Request, res: Response) => {
       error: 'Raw PDF or binary file data was detected instead of readable resume text. Please re-upload your resume so it can be extracted cleanly.'
     });
   }
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+  if (!hasApiKey()) {
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   try {
-    const ai = getGenAI();
     const prompt = `CANDIDATE & TARGET ROLE INPUTS:
 - Target Role: ${targetRole || 'Not specified'}
 - Industry: ${industry || 'Not specified'}
@@ -2152,186 +2011,211 @@ INSTRUCTIONS:
 1. Read EVERY section and role in the full candidate resume carefully before generating anything.
 2. Perform Phase 1 Audit, Phase 2 Bullet-Level Change Log (4 to 8 meaningful bullet transformations referencing real bullets from the resume), Phase 3 COMPLETE Full Resume Rewrite ("rewrittenResume" containing the entire polished resume ready to submit, preserving real employers, titles, dates, and education while upgrading summary, skills, and every experience bullet), Phase 4 Formatting QA, Phase 5 ATS Optimization Report, and Phase 6 Tailoring Instructions.`;
 
-    const response = await callGeminiWithRetry(
-      () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: prompt,
-          config: {
-            systemInstruction: ATS_OPTIMIZER_SYSTEM_INSTRUCTION,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                audit: {
+    // Two calls instead of one: the full six-phase schema compiled to a grammar too
+    // large for structured outputs ("compiled grammar is too large"). Both calls share
+    // the cached system prompt. Phases 1 to 3 rewrite; phases 4 to 6 QA that rewrite.
+    const rewriteResponse = await generate({
+      prompt: `${prompt}
+
+OUTPUT FOR THIS STEP: Phases 1 to 3 only (audit, changeLog, rewrittenResume). Phases 4 to 6 run in a separate step against your rewrite.`,
+      system: ATS_OPTIMIZER_SYSTEM_INSTRUCTION,
+      effort: 'high',
+      schema: {
+        type: Type.OBJECT,
+        properties: {
+          audit: {
+            type: Type.OBJECT,
+            properties: {
+              atsScore: { type: Type.INTEGER },
+              situationType: { type: Type.STRING },
+              formattingIssuesDetected: { type: Type.ARRAY, items: { type: Type.STRING } },
+              contentGaps: { type: Type.ARRAY, items: { type: Type.STRING } },
+              keywordAnalysis: {
+                type: Type.OBJECT,
+                properties: {
+                  tier1Present: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  tier1Missing: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  tier2Present: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  tier2Missing: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  irrelevant: { type: Type.ARRAY, items: { type: Type.STRING } }
+                },
+                required: ['tier1Present', 'tier1Missing', 'tier2Present', 'tier2Missing', 'irrelevant']
+              },
+              vocabularyOverclaimAudit: {
+                type: Type.ARRAY,
+                items: {
                   type: Type.OBJECT,
                   properties: {
-                    atsScore: { type: Type.INTEGER },
-                    situationType: { type: Type.STRING },
-                    formattingIssuesDetected: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    contentGaps: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    keywordAnalysis: {
-                      type: Type.OBJECT,
-                      properties: {
-                        tier1Present: { type: Type.ARRAY, items: { type: Type.STRING } },
-                        tier1Missing: { type: Type.ARRAY, items: { type: Type.STRING } },
-                        tier2Present: { type: Type.ARRAY, items: { type: Type.STRING } },
-                        tier2Missing: { type: Type.ARRAY, items: { type: Type.STRING } },
-                        irrelevant: { type: Type.ARRAY, items: { type: Type.STRING } }
-                      },
-                      required: ['tier1Present', 'tier1Missing', 'tier2Present', 'tier2Missing', 'irrelevant']
-                    },
-                    vocabularyOverclaimAudit: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          term: { type: Type.STRING },
-                          foundIn: { type: Type.STRING },
-                          verdict: { type: Type.STRING },
-                          reason: { type: Type.STRING },
-                          recommendedAction: { type: Type.STRING }
-                        },
-                        required: ['term', 'foundIn', 'verdict', 'reason', 'recommendedAction']
-                      }
-                    },
-                    contradictionCheck: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    biggestImprovement: { type: Type.STRING }
+                    term: { type: Type.STRING },
+                    foundIn: { type: Type.STRING },
+                    verdict: { type: Type.STRING },
+                    reason: { type: Type.STRING },
+                    recommendedAction: { type: Type.STRING }
                   },
-                  required: ['atsScore', 'situationType', 'formattingIssuesDetected', 'contentGaps', 'keywordAnalysis', 'vocabularyOverclaimAudit', 'contradictionCheck', 'biggestImprovement']
-                },
-                changeLog: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      role: { type: Type.STRING },
-                      original: { type: Type.STRING },
-                      rewritten: { type: Type.STRING },
-                      why: { type: Type.STRING },
-                      keywordWovenIn: { type: Type.STRING },
-                      metricStatus: { type: Type.STRING },
-                      moduleApplied: { type: Type.STRING },
-                      vocabularyCheck: { type: Type.STRING }
-                    },
-                    required: ['role', 'original', 'rewritten', 'why', 'keywordWovenIn', 'metricStatus', 'moduleApplied', 'vocabularyCheck']
-                  }
-                },
-                rewrittenResume: { type: Type.STRING },
-                formattingQA: {
-                  type: Type.OBJECT,
-                  properties: {
-                    characterIntegrityCheck: { type: Type.STRING },
-                    consistencyCheck: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    skillsVsBulletsCrossCheck: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          skill: { type: Type.STRING },
-                          bullet: { type: Type.STRING },
-                          status: { type: Type.STRING }
-                        },
-                        required: ['skill', 'bullet', 'status']
-                      }
-                    },
-                    summaryVsBulletsCrossCheck: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          claim: { type: Type.STRING },
-                          bullet: { type: Type.STRING },
-                          status: { type: Type.STRING }
-                        },
-                        required: ['claim', 'bullet', 'status']
-                      }
-                    },
-                    vocabularyOverclaimFinalCheck: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          term: { type: Type.STRING },
-                          status: { type: Type.STRING }
-                        },
-                        required: ['term', 'status']
-                      }
-                    }
-                  },
-                  required: ['characterIntegrityCheck', 'consistencyCheck', 'skillsVsBulletsCrossCheck', 'summaryVsBulletsCrossCheck', 'vocabularyOverclaimFinalCheck']
-                },
-                optimizationReport: {
-                  type: Type.OBJECT,
-                  properties: {
-                    originalAtsScore: { type: Type.INTEGER },
-                    newAtsScore: { type: Type.INTEGER },
-                    improvement: { type: Type.INTEGER },
-                    tier1KeywordsPlacement: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          keyword: { type: Type.STRING },
-                          location: { type: Type.STRING }
-                        },
-                        required: ['keyword', 'location']
-                      }
-                    },
-                    tier2KeywordsPlacement: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          keyword: { type: Type.STRING },
-                          location: { type: Type.STRING }
-                        },
-                        required: ['keyword', 'location']
-                      }
-                    },
-                    remainingRisks: { type: Type.ARRAY, items: { type: Type.STRING } }
-                  },
-                  required: ['originalAtsScore', 'newAtsScore', 'improvement', 'tier1KeywordsPlacement', 'tier2KeywordsPlacement', 'remainingRisks']
-                },
-                tailoringInstructions: {
-                  type: Type.OBJECT,
-                  properties: {
-                    toUpdate: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    notToChange: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    timeEstimate: { type: Type.STRING }
-                  },
-                  required: ['toUpdate', 'notToChange', 'timeEstimate']
+                  required: ['term', 'foundIn', 'verdict', 'reason', 'recommendedAction']
                 }
               },
-              required: ['audit', 'changeLog', 'rewrittenResume', 'formattingQA', 'optimizationReport', 'tailoringInstructions']
+              contradictionCheck: { type: Type.ARRAY, items: { type: Type.STRING } },
+              biggestImprovement: { type: Type.STRING }
+            },
+            required: ['atsScore', 'situationType', 'formattingIssuesDetected', 'contentGaps', 'keywordAnalysis', 'vocabularyOverclaimAudit', 'contradictionCheck', 'biggestImprovement']
+          },
+          changeLog: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                role: { type: Type.STRING },
+                original: { type: Type.STRING },
+                rewritten: { type: Type.STRING },
+                why: { type: Type.STRING },
+                keywordWovenIn: { type: Type.STRING },
+                metricStatus: { type: Type.STRING },
+                moduleApplied: { type: Type.STRING },
+                vocabularyCheck: { type: Type.STRING }
+              },
+              required: ['role', 'original', 'rewritten', 'why', 'keywordWovenIn', 'metricStatus', 'moduleApplied', 'vocabularyCheck']
             }
-          }
-        }),
-      'ATS optimizer'
-    );
+          },
+          rewrittenResume: { type: Type.STRING }
+        },
+        required: ['audit', 'changeLog', 'rewrittenResume']
+      }
+    });
 
-    const parsed = extractJson(response.text || '{}');
+    const rewrite = extractJson(rewriteResponse.text || '{}');
     if (
-      !parsed ||
-      !parsed.audit ||
-      typeof parsed.rewrittenResume !== 'string' ||
-      parsed.rewrittenResume.trim().length < 100 ||
-      isRawBinaryOrPdf(parsed.rewrittenResume)
+      !rewrite ||
+      !rewrite.audit ||
+      typeof rewrite.rewrittenResume !== 'string' ||
+      rewrite.rewrittenResume.trim().length < 100 ||
+      isRawBinaryOrPdf(rewrite.rewrittenResume)
     ) {
       return res.status(502).json({
         error: 'Resume optimization returned an incomplete rewrite. Please verify your inputs and retry.'
       });
     }
 
-    return res.json(parsed);
+    const qaResponse = await generate({
+      prompt: `${prompt}
+
+PHASES 1 TO 3 ARE DONE. Original ATS score from the Phase 1 audit: ${rewrite.audit.atsScore}.
+
+REWRITTEN RESUME TO CHECK:
+${rewrite.rewrittenResume}
+
+OUTPUT FOR THIS STEP: Phases 4 to 6 only (formattingQA, optimizationReport, tailoringInstructions), all judged against the rewritten resume above and the original resume. In the skills, summary and vocabulary cross checks, flag every claim in the rewrite that the original resume does not support. Use the Phase 1 score as originalAtsScore.
+
+In tailoringInstructions.toUpdate, coach the candidate on the gaps the honest rewrite could not close. For each important gap between the original resume and the job description, write one concrete prompt for real information the candidate could add. Every item must start with "If" and name the condition that makes it true, for example: "If you owned or managed a budget, add its size", "If you tracked hours saved or errors caught in variance reporting, add that number", "If you used Tableau or Power BI, list it". Give the 5 to 7 items that would raise the ATS score most, highest first, and never present them as text to paste in. On a thin resume (few bullets or no stated results), this list is the most valuable part of the output, so make it specific to this resume and job.`,
+      system: ATS_OPTIMIZER_SYSTEM_INSTRUCTION,
+      effort: 'medium',
+      schema: {
+        type: Type.OBJECT,
+        properties: {
+          formattingQA: {
+            type: Type.OBJECT,
+            properties: {
+              characterIntegrityCheck: { type: Type.STRING },
+              consistencyCheck: { type: Type.ARRAY, items: { type: Type.STRING } },
+              skillsVsBulletsCrossCheck: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    skill: { type: Type.STRING },
+                    bullet: { type: Type.STRING },
+                    status: { type: Type.STRING }
+                  },
+                  required: ['skill', 'bullet', 'status']
+                }
+              },
+              summaryVsBulletsCrossCheck: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    claim: { type: Type.STRING },
+                    bullet: { type: Type.STRING },
+                    status: { type: Type.STRING }
+                  },
+                  required: ['claim', 'bullet', 'status']
+                }
+              },
+              vocabularyOverclaimFinalCheck: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    term: { type: Type.STRING },
+                    status: { type: Type.STRING }
+                  },
+                  required: ['term', 'status']
+                }
+              }
+            },
+            required: ['characterIntegrityCheck', 'consistencyCheck', 'skillsVsBulletsCrossCheck', 'summaryVsBulletsCrossCheck', 'vocabularyOverclaimFinalCheck']
+          },
+          optimizationReport: {
+            type: Type.OBJECT,
+            properties: {
+              originalAtsScore: { type: Type.INTEGER },
+              newAtsScore: { type: Type.INTEGER },
+              improvement: { type: Type.INTEGER },
+              tier1KeywordsPlacement: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    keyword: { type: Type.STRING },
+                    location: { type: Type.STRING }
+                  },
+                  required: ['keyword', 'location']
+                }
+              },
+              tier2KeywordsPlacement: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    keyword: { type: Type.STRING },
+                    location: { type: Type.STRING }
+                  },
+                  required: ['keyword', 'location']
+                }
+              },
+              remainingRisks: { type: Type.ARRAY, items: { type: Type.STRING } }
+            },
+            required: ['originalAtsScore', 'newAtsScore', 'improvement', 'tier1KeywordsPlacement', 'tier2KeywordsPlacement', 'remainingRisks']
+          },
+          tailoringInstructions: {
+            type: Type.OBJECT,
+            properties: {
+              toUpdate: { type: Type.ARRAY, items: { type: Type.STRING } },
+              notToChange: { type: Type.ARRAY, items: { type: Type.STRING } },
+              timeEstimate: { type: Type.STRING }
+            },
+            required: ['toUpdate', 'notToChange', 'timeEstimate']
+          }
+        },
+        required: ['formattingQA', 'optimizationReport', 'tailoringInstructions']
+      }
+    });
+
+    const qa = extractJson(qaResponse.text || '{}');
+    if (!qa || !qa.formattingQA || !qa.optimizationReport || !qa.tailoringInstructions) {
+      return res.status(502).json({
+        error: 'Resume optimization returned an incomplete quality check. Please retry.'
+      });
+    }
+
+    return res.json({ ...rewrite, ...qa });
   } catch (err: any) {
-    const { status, message } = parseGeminiError(err);
+    const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
   }
 });
 
-app.post('/api/gemini/generate-resume', async (req: Request, res: Response) => {
+app.post('/api/ai/generate-resume', async (req: Request, res: Response) => {
   const { profile, targetRole, jobDescription, resumeText } = req.body;
   if (!targetRole && !jobDescription) {
     return res.status(400).json({ error: 'Target role or job description is required' });
@@ -2339,12 +2223,11 @@ app.post('/api/gemini/generate-resume', async (req: Request, res: Response) => {
   if (resumeText && isRawBinaryOrPdf(resumeText)) {
     return res.status(400).json({ error: 'Raw PDF or binary bytes cannot be processed as resume text.' });
   }
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+  if (!hasApiKey()) {
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   try {
-    const ai = getGenAI();
     const prompt = `CANDIDATE PROFILE:
 - Current/Recent Role: ${profile?.currentRole || 'Not specified'}
 - Industry: ${profile?.industry || 'Not specified'}
@@ -2361,256 +2244,208 @@ ${resumeText ? `UPLOADED RESUME CONTEXT (Read completely):\n${resumeText.substri
 
 Generate a tailored, high-impact resume summary, 2-3 realistic experience blocks with 3-5 Action+Method+Result bullets each, and prioritized target skills.`;
 
-    const response = await callGeminiWithRetry(
-      () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: prompt,
-          config: {
-            systemInstruction: GENERATE_RESUME_SYSTEM_INSTRUCTION,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
-            responseMimeType: 'application/json',
-            responseSchema: {
+    const response = await generate({
+      prompt: prompt,
+      system: GENERATE_RESUME_SYSTEM_INSTRUCTION,
+      effort: 'high',
+      schema: {
+        type: Type.OBJECT,
+        properties: {
+          summary: { type: Type.STRING },
+          experience: {
+            type: Type.ARRAY,
+            items: {
               type: Type.OBJECT,
               properties: {
-                summary: { type: Type.STRING },
-                experience: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      role: { type: Type.STRING },
-                      company: { type: Type.STRING },
-                      period: { type: Type.STRING },
-                      bullets: { type: Type.ARRAY, items: { type: Type.STRING } }
-                    },
-                    required: ['role', 'company', 'period', 'bullets']
-                  }
-                },
-                skills: { type: Type.ARRAY, items: { type: Type.STRING } }
+                role: { type: Type.STRING },
+                company: { type: Type.STRING },
+                period: { type: Type.STRING },
+                bullets: { type: Type.ARRAY, items: { type: Type.STRING } }
               },
-              required: ['summary', 'experience', 'skills']
+              required: ['role', 'company', 'period', 'bullets']
             }
-          }
-        }),
-      'generate resume'
-    );
+          },
+          skills: { type: Type.ARRAY, items: { type: Type.STRING } }
+        },
+        required: ['summary', 'experience', 'skills']
+      }
+    });
 
     const parsed = extractJson(response.text || '{}');
     if (!parsed || !parsed.summary || !Array.isArray(parsed.experience)) {
-      return res.status(502).json({ error: 'Gemini returned incomplete resume content. Please retry.' });
+      return res.status(502).json({ error: 'The AI model returned incomplete resume content. Please retry.' });
     }
     return res.json(parsed);
   } catch (err: any) {
-    const { status, message } = parseGeminiError(err);
+    const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
   }
 });
 
-app.post('/api/gemini/skills-gap', async (req: Request, res: Response) => {
+app.post('/api/ai/skills-gap', async (req: Request, res: Response) => {
   const { currentSkills, targetRole } = req.body;
   if (!targetRole) {
     return res.status(400).json({ error: 'Target role is required' });
   }
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+  if (!hasApiKey()) {
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   try {
-    const ai = getGenAI();
-    const response = await callGeminiWithRetry(
-      () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: `Analyze skills gap for Target Role: "${targetRole}". Candidate Current Skills: ${(currentSkills || []).join(', ')}. Avoid em dashes and en dashes.`,
-          config: {
-            systemInstruction: 'You are an expert technical recruiter and skills gap analyst. Return accurate JSON matching the schema.',
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
-            responseMimeType: 'application/json',
-            responseSchema: {
+    const response = await generate({
+      prompt: `Analyze skills gap for Target Role: "${targetRole}". Candidate Current Skills: ${(currentSkills || []).join(', ')}. Avoid em dashes and en dashes.`,
+      system: 'You are an expert technical recruiter and skills gap analyst. Return accurate JSON matching the schema.',
+      effort: 'medium',
+      schema: {
+        type: Type.OBJECT,
+        properties: {
+          matchPercentage: { type: Type.INTEGER },
+          currentSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
+          missingSkills: {
+            type: Type.ARRAY,
+            items: {
               type: Type.OBJECT,
               properties: {
-                matchPercentage: { type: Type.INTEGER },
-                currentSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
-                missingSkills: {
+                skill: { type: Type.STRING },
+                importance: { type: Type.STRING },
+                learningResources: {
                   type: Type.ARRAY,
                   items: {
                     type: Type.OBJECT,
                     properties: {
-                      skill: { type: Type.STRING },
-                      importance: { type: Type.STRING },
-                      learningResources: {
-                        type: Type.ARRAY,
-                        items: {
-                          type: Type.OBJECT,
-                          properties: {
-                            title: { type: Type.STRING },
-                            url: { type: Type.STRING }
-                          },
-                          required: ['title', 'url']
-                        }
-                      }
+                      title: { type: Type.STRING },
+                      url: { type: Type.STRING }
                     },
-                    required: ['skill', 'importance', 'learningResources']
+                    required: ['title', 'url']
                   }
-                },
-                transferableSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
-                roadmap: { type: Type.ARRAY, items: { type: Type.STRING } }
+                }
               },
-              required: ['matchPercentage', 'currentSkills', 'missingSkills', 'transferableSkills', 'roadmap']
+              required: ['skill', 'importance', 'learningResources']
             }
-          }
-        }),
-      'skills gap'
-    );
+          },
+          transferableSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
+          roadmap: { type: Type.ARRAY, items: { type: Type.STRING } }
+        },
+        required: ['matchPercentage', 'currentSkills', 'missingSkills', 'transferableSkills', 'roadmap']
+      }
+    });
     const parsed = extractJson(response.text || '{}');
     if (!parsed || typeof parsed.matchPercentage !== 'number') {
-      return res.status(502).json({ error: 'Gemini returned an incomplete skills gap analysis. Please retry.' });
+      return res.status(502).json({ error: 'The AI model returned an incomplete skills gap analysis. Please retry.' });
     }
     return res.json(parsed);
   } catch (err: any) {
-    const { status, message } = parseGeminiError(err);
+    const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
   }
 });
 
-app.post('/api/gemini/jd-intelligence', async (req: Request, res: Response) => {
+app.post('/api/ai/jd-intelligence', async (req: Request, res: Response) => {
   const { jobDescription } = req.body;
   if (!jobDescription) {
     return res.status(400).json({ error: 'Job description is required' });
   }
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+  if (!hasApiKey()) {
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   try {
-    const ai = getGenAI();
-    const response = await callGeminiWithRetry(
-      () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: `Extract key ATS & interview intelligence from this job description:\n${(jobDescription || '').substring(0, 15000)}`,
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                requiredSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
-                preferredSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
-                senioritySignals: { type: Type.ARRAY, items: { type: Type.STRING } },
-                redFlags: { type: Type.ARRAY, items: { type: Type.STRING } },
-                keyResponsibilities: { type: Type.ARRAY, items: { type: Type.STRING } },
-                interviewAngles: { type: Type.ARRAY, items: { type: Type.STRING } },
-                companyValues: { type: Type.ARRAY, items: { type: Type.STRING } }
-              },
-              required: ['requiredSkills', 'preferredSkills', 'senioritySignals', 'redFlags', 'keyResponsibilities', 'interviewAngles', 'companyValues']
-            }
-          }
-        }),
-      'job description intelligence'
-    );
+    const response = await generate({
+      prompt: `Extract key ATS & interview intelligence from this job description:\n${(jobDescription || '').substring(0, 15000)}`,
+      effort: 'medium',
+      schema: {
+        type: Type.OBJECT,
+        properties: {
+          requiredSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
+          preferredSkills: { type: Type.ARRAY, items: { type: Type.STRING } },
+          senioritySignals: { type: Type.ARRAY, items: { type: Type.STRING } },
+          redFlags: { type: Type.ARRAY, items: { type: Type.STRING } },
+          keyResponsibilities: { type: Type.ARRAY, items: { type: Type.STRING } },
+          interviewAngles: { type: Type.ARRAY, items: { type: Type.STRING } },
+          companyValues: { type: Type.ARRAY, items: { type: Type.STRING } }
+        },
+        required: ['requiredSkills', 'preferredSkills', 'senioritySignals', 'redFlags', 'keyResponsibilities', 'interviewAngles', 'companyValues']
+      }
+    });
     const parsed = extractJson(response.text || '{}');
     if (!parsed || !Array.isArray(parsed.requiredSkills)) {
       return res.status(502).json({ error: 'Failed to parse job description intelligence.' });
     }
     return res.json(parsed);
   } catch (err: any) {
-    const { status, message } = parseGeminiError(err);
+    const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
   }
 });
 
-app.post('/api/gemini/interview-question', async (req: Request, res: Response) => {
+app.post('/api/ai/interview-question', async (req: Request, res: Response) => {
   const { role, type } = req.body;
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+  if (!role || typeof role !== 'string' || !role.trim()) {
+    return res.status(400).json({ error: 'Target role is required' });
+  }
+  if (!hasApiKey()) {
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
   try {
-    const ai = getGenAI();
-    const response = await callGeminiWithRetry(
-      () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: `Generate one sharp, realistic ${type || 'behavioral'} interview question for a candidate targeting the role: "${role || 'Specialist'}". Output only the question.`
-        }),
-      'interview question'
-    );
+    const response = await generate({
+      prompt: `Generate one sharp, realistic ${type || 'behavioral'} interview question for a candidate targeting the role: "${role || 'Specialist'}". Output only the question.`
+    });
     if (response.text?.trim()) {
       return res.json({ question: response.text.trim() });
     }
-    return res.status(502).json({ error: 'Empty question generated by Gemini.' });
+    return res.status(502).json({ error: 'Empty question generated by the AI model.' });
   } catch (err: any) {
-    const { status, message } = parseGeminiError(err);
+    const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
   }
 });
 
-app.post('/api/gemini/interview-feedback', async (req: Request, res: Response) => {
+app.post('/api/ai/interview-feedback', async (req: Request, res: Response) => {
   const { question, answer, role } = req.body;
   if (!answer) {
     return res.status(400).json({ error: 'Answer text is required' });
   }
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+  if (!hasApiKey()) {
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   try {
-    const ai = getGenAI();
-    const response = await callGeminiWithRetry(
-      () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: `Evaluate this interview answer for a ${role || 'target'} role.\nQuestion: ${question || 'Interview prompt'}\nCandidate Answer: ${answer}`,
-          config: {
-            systemInstruction: 'You are an expert interview coach. Output JSON matching the feedback schema. Avoid em dashes and en dashes.',
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                score: { type: Type.INTEGER },
-                strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
-                improvements: { type: Type.ARRAY, items: { type: Type.STRING } },
-                fillerWordCount: { type: Type.INTEGER },
-                clarityScore: { type: Type.INTEGER },
-                suggestedAnswer: { type: Type.STRING }
-              },
-              required: ['score', 'strengths', 'improvements', 'fillerWordCount', 'clarityScore', 'suggestedAnswer']
-            }
-          }
-        }),
-      'interview feedback'
-    );
+    const response = await generate({
+      prompt: `Evaluate this interview answer for a ${role || 'target'} role.\nQuestion: ${question || 'Interview prompt'}\nCandidate Answer: ${answer}`,
+      system: 'You are an expert interview coach. Output JSON matching the feedback schema. Avoid em dashes and en dashes. In suggestedAnswer, use only facts, numbers and events the candidate actually stated. Where a stronger answer needs a detail the candidate did not give (a metric, a dollar amount, an outcome), write a bracketed placeholder such as [your result here] instead of inventing one.',
+      effort: 'medium',
+      schema: {
+        type: Type.OBJECT,
+        properties: {
+          score: { type: Type.INTEGER },
+          strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+          improvements: { type: Type.ARRAY, items: { type: Type.STRING } },
+          fillerWordCount: { type: Type.INTEGER },
+          clarityScore: { type: Type.INTEGER },
+          suggestedAnswer: { type: Type.STRING }
+        },
+        required: ['score', 'strengths', 'improvements', 'fillerWordCount', 'clarityScore', 'suggestedAnswer']
+      }
+    });
     const parsed = extractJson(response.text || '{}');
     if (!parsed || typeof parsed.score !== 'number') {
-      return res.status(502).json({ error: 'Gemini returned incomplete interview feedback.' });
+      return res.status(502).json({ error: 'The AI model returned incomplete interview feedback.' });
     }
     return res.json(parsed);
   } catch (err: any) {
-    const { status, message } = parseGeminiError(err);
+    const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
   }
 });
 
-app.post('/api/gemini/interview-chat', async (req: Request, res: Response) => {
+app.post('/api/ai/interview-chat', async (req: Request, res: Response) => {
   const { role, level, industry, type, mode, jdIntelligence, message, history } = req.body;
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+  if (!hasApiKey()) {
+    return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' });
   }
 
   try {
-    const ai = getGenAI();
-    const rawHistory = Array.isArray(history)
-      ? history.filter((m: any) => m && (m.role === 'user' || m.role === 'model') && typeof m.text === 'string' && m.text.trim())
-      : [];
-    const formattedHistory: { role: 'user' | 'model'; parts: { text: string }[] }[] = [];
-    for (const m of rawHistory) {
-      if (formattedHistory.length === 0 && m.role !== 'user') continue;
-      const lastRole = formattedHistory.length > 0 ? formattedHistory[formattedHistory.length - 1].role : null;
-      if (m.role === lastRole) continue;
-      formattedHistory.push({ role: m.role, parts: [{ text: m.text }] });
-    }
+    const turns = buildChatTurns(history, message || 'Start the interview.');
 
     const jdSummary = jdIntelligence
       ? `JD Signals: Required skills (${(jdIntelligence.requiredSkills || []).join(', ')}); Key responsibilities (${(jdIntelligence.keyResponsibilities || []).join(', ')}); Interview angles (${(jdIntelligence.interviewAngles || []).join(', ')})`
@@ -2623,62 +2458,35 @@ ${mode === 'PRACTICE'
   : 'Stay strictly in character. Give neutral acknowledgment and ask one thoughtful follow-up or next question. Save scoring for when the candidate types "end interview".'}
 Never use dashes (—, –, -); use commas, periods, or colons.`;
 
-    const chat = ai.chats.create({
-      model: 'gemini-4-hydrogen',
-      history: formattedHistory,
-      config: { systemInstruction }
+    const response = await generate({
+      system: systemInstruction,
+      messages: turns,
+      maxTokens: 2048,
     });
-    const response = await callGeminiWithRetry(
-      () => chat.sendMessage({ message: message || 'Start the interview.' }),
-      'interview chat'
-    );
     if (response.text?.trim()) {
       return res.json({ text: response.text.trim() });
     }
     return res.status(502).json({ error: 'Empty response from interview coach.' });
   } catch (err: any) {
-    const { status, message } = parseGeminiError(err);
+    const { status, message } = parseModelError(err);
     return res.status(status).json({ error: message });
   }
 });
 
-app.post('/api/gemini/tts', async (req: Request, res: Response) => {
-  const { text, voiceName = 'Kore', personaStyle = 'Professional interviewer' } = req.body;
+// Claude has no text-to-speech model. This route returns cleaned, speakable
+// text and tells the browser to voice it with the Web Speech API.
+app.post('/api/ai/tts', async (req: Request, res: Response) => {
+  const { text } = req.body;
   if (!text) return res.status(400).json({ error: 'Text is required' });
 
-  if (process.env.GEMINI_API_KEY) {
-    try {
-      const ai = getGenAI();
-      const speechCleaned = (text || '')
-        .replace(/\[COACH\][\s\S]*?(?=(?:Jordan|Priya|Marcus|Taylor|Now|Let's|Could|Can|Tell|Walk|Why|How|\n\n|$))/i, '')
-        .replace(/[*_#`~]/g, '')
-        .replace(/\[.*?\]/g, '')
-        .trim();
+  const speechText = String(text)
+    .replace(/\[COACH\][\s\S]*?(?=(?:Jordan|Priya|Marcus|Taylor|Now|Let's|Could|Can|Tell|Walk|Why|How|\n\n|$))/i, '')
+    .replace(/[*_#`~]/g, '')
+    .replace(/\[.*?\]/g, '')
+    .trim();
+  const spoken = stripDashes(speechText);
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [{ parts: [{ text: `Say with a ${personaStyle} delivery: ${speechCleaned || text}` }] }],
-        config: {
-          responseModalities: [Modality.AUDIO],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: voiceName || 'Kore' },
-            },
-          },
-        },
-      });
-
-      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (base64Audio) {
-        return res.json({ audioData: base64Audio });
-      }
-    } catch (err: any) {
-      console.log(`[PivotAI Engine] Notice in TTS: ${parseGeminiError(err).message}`);
-    }
-  }
-
-  // Graceful fallback indicating browser should use Web Speech API synthesis
-  return res.json({ audioData: null, fallback: true });
+  return res.json({ audioData: null, fallback: true, speechText: spoken || stripDashes(String(text)) });
 });
 
 async function startServer() {

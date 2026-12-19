@@ -3741,7 +3741,7 @@ const INTERVIEWER_PERSONAS: Record<string, {
     voice: "Kore",
     style: "Warm, empathetic, articulate and thoughtful executive talent partner",
     badge: "People & Culture",
-    voiceLabel: "Gemini 3.8 Voice: Kore (Warm & Measured)",
+    voiceLabel: "Browser Voice: Warm & Measured",
     bio: "Evaluates emotional intelligence, authentic leadership grit, stakeholder negotiation, and cross-functional conflict resolution.",
     focus: ["STAR Depth", "Culture Fit", "Ownership & Accountability"]
   },
@@ -3751,7 +3751,7 @@ const INTERVIEWER_PERSONAS: Record<string, {
     voice: "Puck",
     style: "Sharp, analytical, concise and technical staff engineer",
     badge: "Systems & Architecture",
-    voiceLabel: "Gemini 3.8 Voice: Puck (Crisp & Technical)",
+    voiceLabel: "Browser Voice: Crisp & Technical",
     bio: "Probes scalable architecture decisions, technical trade-offs, measurable latency/cost metrics, and incident post-mortems.",
     focus: ["Technical Rigor", "Metric Proof", "Architecture Trade-offs"]
   },
@@ -3761,7 +3761,7 @@ const INTERVIEWER_PERSONAS: Record<string, {
     voice: "Zephyr",
     style: "Structured, insightful, executive strategy consultant",
     badge: "Strategy & ROI",
-    voiceLabel: "Gemini 3.8 Voice: Zephyr (Executive & Strategic)",
+    voiceLabel: "Browser Voice: Executive & Strategic",
     bio: "Examines market sizing, margin expansion, product prioritization, and risk-adjusted implementation feasibility.",
     focus: ["Hypothesis-Led Structure", "Business Acumen", "Unit Economics"]
   },
@@ -3771,7 +3771,7 @@ const INTERVIEWER_PERSONAS: Record<string, {
     voice: "Fenrir",
     style: "Direct, pragmatic, outcome-focused executive hiring manager",
     badge: "Executive Leadership",
-    voiceLabel: "Gemini 3.8 Voice: Fenrir (Dynamic & Direct)",
+    voiceLabel: "Browser Voice: Dynamic & Direct",
     bio: "Challenges candidates with unpredictable scenarios, testing executive presence, strategic intuition, and team alignment.",
     focus: ["Executive Presence", "Strategic Instinct", "Delivery Track Record"]
   }
@@ -3838,7 +3838,37 @@ const InterviewCoach = ({
       audioRef.current.currentTime = 0;
       audioRef.current = null;
     }
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
     setIsSpeaking(false);
+  };
+
+  // Persona tone for browser speech: [rate, pitch]
+  const PERSONA_SPEECH: Record<string, [number, number]> = {
+    Kore: [0.95, 1.05],
+    Puck: [1.05, 1.0],
+    Zephyr: [0.95, 0.9],
+    Fenrir: [1.08, 0.95],
+  };
+
+  const speakWithBrowser = (speechText: string) => {
+    if (typeof window === "undefined" || !window.speechSynthesis || !speechText) {
+      setIsSpeaking(false);
+      return;
+    }
+    stopAudio();
+    const utterance = new SpeechSynthesisUtterance(speechText);
+    const [rate, pitch] = PERSONA_SPEECH[currentPersona.voice] || [1, 1];
+    utterance.rate = rate;
+    utterance.pitch = pitch;
+    const englishVoices = window.speechSynthesis.getVoices().filter(v => v.lang.startsWith("en"));
+    const preferred = englishVoices.find(v => /natural|neural|premium|enhanced/i.test(v.name)) || englishVoices[0];
+    if (preferred) utterance.voice = preferred;
+    utterance.onend = () => setIsSpeaking(false);
+    utterance.onerror = () => setIsSpeaking(false);
+    setIsSpeaking(true);
+    window.speechSynthesis.speak(utterance);
   };
 
   const playAudio = async (base64Audio: string) => {
@@ -3869,8 +3899,12 @@ const InterviewCoach = ({
     }
     setIsSpeaking(true);
     try {
-      const base64 = await getSpeechFromText(text, currentPersona.voice, currentPersona.style);
-      await playAudio(base64);
+      const speech = await getSpeechFromText(text, currentPersona.voice, currentPersona.style);
+      if (speech.audioData) {
+        await playAudio(speech.audioData);
+      } else {
+        speakWithBrowser(speech.speechText);
+      }
     } catch (error) {
       console.error("Speech generation failed:", error);
       setIsSpeaking(false);
@@ -4236,7 +4270,7 @@ const InterviewCoach = ({
                   {currentPersona.badge}
                 </span>
                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest font-mono">
-                  Gemini 3.8 Persona
+                  AI Persona
                 </span>
               </div>
 
@@ -4523,7 +4557,7 @@ const InterviewCoach = ({
               </div>
             </div>
 
-            {/* Gemini 3.8 Persona Dossier Card */}
+            {/* AI Persona Dossier Card */}
             <div className="p-6 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-[40px] shadow-sm space-y-4">
               <div className="flex items-center gap-2">
                 <Sparkles size={16} className="text-purple-600 dark:text-purple-400" />
@@ -5457,7 +5491,7 @@ const ResumeBuilder = ({
                 </div>
                 <div className="space-y-6">
                   <div>
-                    <h5 className="text-xs font-bold mb-3 dark:text-white">The 3 things to update for every new application</h5>
+                    <h5 className="text-xs font-bold mb-3 dark:text-white">What to add or update before you apply</h5>
                     <ul className="space-y-2">
                       {optimizationResult.tailoringInstructions.toUpdate.map((inst, i) => (
                         <li key={i} className="text-xs text-gray-600 dark:text-gray-400 flex items-start gap-2">

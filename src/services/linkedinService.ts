@@ -97,7 +97,7 @@ export async function scrapeLinkedInProfile(
   
   let result: LinkedInProfileData | null = null;
   try {
-    const res = await fetch("/api/gemini/scrape-linkedin", {
+    const res = await fetch("/api/ai/scrape-linkedin", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url, handle })
@@ -141,7 +141,7 @@ export async function scrapeLinkedInProfile(
 }
 
 /**
- * Parses raw copy-pasted LinkedIn profile text using Gemini or high-fidelity local parsing
+ * Parses raw copy-pasted LinkedIn profile text using Claude or high-fidelity local parsing
  * strictly extracting ONLY information explicitly provided by the user.
  */
 export async function parseLinkedInRawText(
@@ -152,7 +152,7 @@ export async function parseLinkedInRawText(
   }
   
   try {
-    const res = await fetch("/api/gemini/parse-resume", {
+    const res = await fetch("/api/ai/parse-resume", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: rawText })

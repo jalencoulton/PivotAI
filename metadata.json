@@ -1,6 +1,0 @@
-{
-  "name": "PivotAI",
-  "description": "AI-powered career transition platform for navigating AI disruption and discovering your next role.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
